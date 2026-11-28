@@ -1161,5 +1161,4 @@ def main(port=8990):
 
 
 if __name__ == "__main__":
-    import sys
     main(int(sys.argv[1]) if len(sys.argv) > 1 else 8990)
