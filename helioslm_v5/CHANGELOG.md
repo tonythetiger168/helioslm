@@ -1,5 +1,24 @@
 # HeliosLM v5 Changelog
 
+## v5.279 (2026-11-28) - web UI local checkpoint loading; v1 UI loopback-only
+
+- web_ui_v2 `LocalHeliosBackend` could never load a checkpoint: it
+  imported `HeliosLMv5Config` from `src.model_v5` (it lives in
+  `configs.config_v5`), put `helioslm_v5/` instead of the repo root on
+  `sys.path`, and read a `"model"` key the repo checkpoints do not have,
+  all hidden by a bare `except` plus `strict=False`. It now reads
+  `{"state_dict", "config_size"}` (a bare state dict is still accepted),
+  builds the matching config, loads with `strict=True`, and reports the
+  load error in the chat stream. The `qwen/config.json` candidate, which
+  was passed to `torch.load` and could never load, is dropped.
+- legacy/web_ui_v1 bound `0.0.0.0` with no Host/Origin checks, so any LAN
+  host or cross-site page could POST `/chat`. It now binds `127.0.0.1`
+  and applies the same checks as v2, shared in `harness/_origin.py`.
+- Tests: `test_local_backend_loads_small_checkpoint`,
+  `test_local_backend_reports_mismatched_checkpoint`,
+  `test_v1_binds_loopback_and_rejects_foreign_host_and_origin` (all three
+  fail on v5.278).
+
 ## v5.278 (2026-11-28) - four harness-plugin sidecar folds (T54/T56/T57/T61)
 
 Daily-maintenance release. TESTS 234 -> 238; sidecar backlog 95 -> 91.
