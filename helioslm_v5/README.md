@@ -1,5 +1,17 @@
-# HeliosLM v5.278 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.280 - DeepSeek/K3-Style Architecture
 
+v5.280 (2026-11-29): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v19_common/T51, test_v113_media/T55,
+test_v118_robot_slam_vision/T60, test_v121_science/T63; 128 folded /
+85 exempt, TESTS 244, ~12.2 s cold combined on CPU). test_v14_qwen was
+evaluated and stays EXEMPT per the 2026-11-28 triage (real 0.6B model
+load on hosts with a qwen/ checkout). The entry also records the
+2026-11-28 T48/T59 fold (TESTS 238 -> 240) that landed without a
+CHANGELOG entry.
+v5.279 (2026-11-28): web UI fixes (#324) — v2 LocalHeliosBackend can
+actually load a repo checkpoint now (correct config import, repo-root
+sys.path, strict=True with in-stream error reporting), and the legacy
+v1 UI binds loopback-only with the same Host/Origin checks as v2.
 v5.278 (2026-11-28): four harness-plugin smoke sidecars folded into
 the mandated daily gate (test_v112_niche/T54, test_v114_blender_omi/T56,
 test_v115_benchmark/T57, test_v119_voice_ui_drive/T61; 122 folded /

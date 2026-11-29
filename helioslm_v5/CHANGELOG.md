@@ -1,5 +1,30 @@
 # HeliosLM v5 Changelog
 
+## v5.280 (2026-11-29) - four more harness-plugin sidecar folds (T51/T55/T60/T63)
+
+Daily-maintenance release. TESTS 240 -> 244; sidecar backlog 89 -> 85.
+
+Bookkeeping note: the 2026-11-28 limitations round (0f39411, T48
+code-sandbox + T59 swarm folds, TESTS 238 -> 240) landed without a
+CHANGELOG entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-11-29, ~12.2 s
+combined, the T51 local-search index build dominating):
+
+- test_v19_common (T51 common plugins batch 1: local search, sqlite,
+  template scaffold, web-search stub).
+- test_v113_media (T55 video/audio plugins; STT/TTS/video arms pass
+  loudly on the not-installed error path when backends are absent).
+- test_v118_robot_slam_vision (T60 multi-robot / SLAM / vision
+  plugins).
+- test_v121_science (T63 protein/chem/RL/hardware plugins).
+
+test_v14_qwen was evaluated as a candidate and left EXEMPT per the
+2026-11-28 triage: on hosts with a qwen/ checkout it loads a real 0.6B
+model (outside the gate's budget); without one it is a pure loud-SKIP
+that would pin nothing on CI.
+
 ## v5.279 (2026-11-28) - web UI local checkpoint loading; v1 UI loopback-only
 
 - web_ui_v2 `LocalHeliosBackend` could never load a checkpoint: it

@@ -503,6 +503,15 @@ TESTS = [
     # leader-worker swarm plugin smoke oracles (~0.06 s combined).
     case_upstream_suites.test_v16_code_suite,
     case_upstream_suites.test_v117_swarm_suite,
+    # daily-maintenance round (2026-11-29): four more harness-plugin
+    # sidecars folded — T51 common batch 1, T55 video/audio, T60
+    # robot/SLAM/vision, T63 science plugins (~12.2 s cold combined).
+    # test_v14_qwen stays EXEMPT per the 2026-11-28 triage (real 0.6B
+    # load on hosts with a qwen/ checkout; pure loud-SKIP otherwise).
+    case_upstream_suites.test_v19_common_suite,
+    case_upstream_suites.test_v113_media_suite,
+    case_upstream_suites.test_v118_robot_slam_vision_suite,
+    case_upstream_suites.test_v121_science_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

@@ -1153,6 +1153,15 @@ def test_kv_cache_analytic_suite():
 # checkout present (as on the dev host) it loads a real 0.6B model and
 # generates, which is far outside the gate's budget; without one it is
 # a pure loud-SKIP, so folding it would pin nothing on CI either.
+# 2026-11-29 daily-maintenance round: test_v19_common (T51 common
+# plugins batch 1: local search / sqlite / template / web-search stub),
+# test_v113_media (T55 video+audio plugins), test_v118_robot_slam_vision
+# (T60 multi-robot / SLAM / vision) and test_v121_science (T63
+# protein/chem/RL/hardware plugins) moved from EXEMPT to FOLDED — all
+# plain zero-fixture functions, ~12.2 s combined cold on CPU
+# (v19_common ~9.0 s, v118 ~3.1 s, the other two sub-0.1 s) — the
+# backlog is now 85 files. test_v14_qwen's 2026-11-28 triage (real 0.6B
+# load on hosts with a qwen/ checkout) still stands.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1359,6 +1368,14 @@ FOLDED_SIDECARS = {
     # plugin (both zero-fixture plain functions)
     "test_v16_code": "test_v16_code_suite",
     "test_v117_swarm": "test_v117_swarm_suite",
+    # daily-maintenance round 2026-11-29 (v5.280): T51 common plugins
+    # batch 1 / T55 video+audio plugins / T60 multi-robot+SLAM+vision /
+    # T63 protein+chem+RL+hardware plugins (all zero-fixture plain
+    # functions)
+    "test_v19_common": "test_v19_common_suite",
+    "test_v113_media": "test_v113_media_suite",
+    "test_v118_robot_slam_vision": "test_v118_robot_slam_vision_suite",
+    "test_v121_science": "test_v121_science_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1400,11 +1417,11 @@ EXEMPT_SIDECARS = {
     'test_term_bench',
     'test_toy_bpe', 'test_trust_gate', 'test_trust_gate_clarify',
     'test_trust_gate_v2', 'test_tw_bench', 'test_uvm_bench', 'test_v110_github_pg',
-    'test_v111_office', 'test_v113_media',
-    'test_v116_robot', 'test_v118_robot_slam_vision',
-    'test_v120_dna', 'test_v121_science', 'test_v122_crypto_cloud',
+    'test_v111_office',
+    'test_v116_robot',
+    'test_v120_dna', 'test_v122_crypto_cloud',
     'test_v123_spatial', 'test_v13_mid_model', 'test_v14_qwen', 'test_v15_math',
-    'test_v17_ic', 'test_v18_agent_plugins', 'test_v19_common',
+    'test_v17_ic', 'test_v18_agent_plugins',
     'test_v19_extended', 'test_v533_mid', 'test_v5_cases',
     'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
     'test_zh_train_speed',
@@ -3558,6 +3575,69 @@ def test_v117_swarm_suite():
         getattr(m, name)()
     _pass("test_v117_swarm_suite",
           "T59 swarm plugin: both sidecar tests under the daily gate")
+
+
+# 2026-11-29 daily-maintenance round: four more harness-plugin sidecars
+# folded into the daily gate. All are plain zero-fixture functions, so
+# each wrapper is a straight drift-guard + call-through. Wall-clock on
+# this machine (2026-11-29, CPU, cold): v19_common ~9.0 s (the local
+# search index build dominates), v118_robot_slam_vision ~3.1 s, the
+# other two sub-0.1 s — ~12.2 s combined.
+
+
+def test_v19_common_suite():
+    """T51 common harness plugins batch 1 (local search / sqlite /
+    template scaffold / web-search stub) under the daily gate: all four
+    sidecar tests as-is."""
+    from helioslm_v5.tests import test_v19_common as m
+    expected = {"test_search_local", "test_sqlite_roundtrip",
+                "test_template_scaffold", "test_web_search_stub"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v19_common_suite",
+          "T51 common plugins: all 4 sidecar tests under the daily gate")
+
+
+def test_v113_media_suite():
+    """T55 video/audio harness plugins under the daily gate: all four
+    sidecar tests as-is. The STT/TTS/video arms pass loudly on the
+    not-installed error path when the optional backends are absent."""
+    from helioslm_v5.tests import test_v113_media as m
+    expected = {"test_audio_stt_or_error", "test_audio_tts_local_or_error",
+                "test_nanovideo_or_ffmpeg_missing", "test_video_stub"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v113_media_suite",
+          "T55 media plugins: all 4 sidecar tests under the daily gate")
+
+
+def test_v118_robot_slam_vision_suite():
+    """T60 multi-robot / SLAM / vision harness plugins under the daily
+    gate: all three sidecar tests as-is."""
+    from helioslm_v5.tests import test_v118_robot_slam_vision as m
+    expected = {"test_multi_robot_allocation", "test_slam_scan_and_integrate",
+                "test_vision_or_error"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v118_robot_slam_vision_suite",
+          "T60 robot/SLAM/vision plugins: all 3 sidecar tests under the "
+          "daily gate")
+
+
+def test_v121_science_suite():
+    """T63 protein/chem/RL/hardware harness plugins under the daily
+    gate: all four sidecar tests as-is."""
+    from helioslm_v5.tests import test_v121_science as m
+    expected = {"test_chem_ops", "test_hardware_stubs",
+                "test_protein_ops", "test_rl_reward"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v121_science_suite",
+          "T63 science plugins: all 4 sidecar tests under the daily gate")
 
 
 def test_sidecar_coverage_guard():
