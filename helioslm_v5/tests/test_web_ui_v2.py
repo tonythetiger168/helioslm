@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root: helioslm_v5.*
 
 _TMP = tempfile.TemporaryDirectory()
 # module creates ~/.helios_ui at import — redirect HOME just for the import,
@@ -189,6 +190,53 @@ def test_origin_and_host_checks():
         server.shutdown()
         server.server_close()
     print("PASS test_origin_and_host_checks")
+
+
+def _save_small_checkpoint(path):
+    """Fresh (untrained) lite model saved in the repo checkpoint format of
+    examples/train_toy_checkpoint.py; returns its state dict."""
+    import torch
+    from helioslm_v5.configs.config_v5 import HeliosLMv5Config
+    from helioslm_v5.src.model_v5 import HeliosLMv5
+    torch.manual_seed(0)
+    sd = HeliosLMv5(HeliosLMv5Config(size="lite")).state_dict()
+    torch.save({"state_dict": sd, "config_size": "lite"}, path)
+    return sd
+
+
+def test_local_backend_loads_small_checkpoint(tmp_path):
+    """LocalHeliosBackend could never load a checkpoint: wrong config
+    import, helioslm_v5/ instead of the repo root on sys.path, and a
+    "model" key the repo checkpoints don't have, all hidden by a bare
+    except plus strict=False."""
+    import torch
+    ckpt = tmp_path / "small.pt"
+    sd = _save_small_checkpoint(ckpt)
+    b = web_ui_v2.LocalHeliosBackend(str(ckpt))
+    model = b._load()
+    assert model is not None, b.error
+    assert b.error is None
+    got = model.state_dict()
+    assert got.keys() == sd.keys()
+    for k in sd:                       # weights really came from the file
+        assert torch.equal(got[k], sd[k]), k
+    out = "".join(b.stream([{"role": "user", "content": "hi"}], {}))
+    assert out.startswith("[local] checkpoint loaded"), out
+
+
+def test_local_backend_reports_mismatched_checkpoint(tmp_path):
+    """strict=True: a checkpoint missing weights fails loudly instead of
+    "loading" nothing and reporting success."""
+    import torch
+    ckpt = tmp_path / "partial.pt"
+    sd = _save_small_checkpoint(ckpt)
+    sd.pop(next(iter(sd)))
+    torch.save({"state_dict": sd, "config_size": "lite"}, ckpt)
+    b = web_ui_v2.LocalHeliosBackend(str(ckpt))
+    assert b._load() is None
+    assert "Missing key" in (b.error or ""), b.error
+    out = "".join(b.stream([{"role": "user", "content": "hi"}], {}))
+    assert out.startswith("[local backend unavailable: RuntimeError"), out
 
 
 if __name__ == "__main__":
