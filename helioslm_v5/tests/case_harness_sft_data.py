@@ -194,6 +194,36 @@ def test_format_drills_compose_in_build_dataset():
     print("PASS test_format_drills_compose_in_build_dataset")
 
 
+def test_heldout_split_excludes_eval_tasks():
+    held = gen.heldout_term_ids()
+    assert len(held) == 10
+    rows, report = gen.build_dataset(n_variants=3, n_recovery=4,
+                                     n_generated=2, n_format=40,
+                                     heldout=True)
+    scripted = {sc.id for sc in gen.lhb.SCENARIOS}
+    tb_ids = set()
+    for r in rows:
+        rid = r["record"]["id"]
+        if r["track"] == "term_bench":
+            tid = "/".join(rid.split("/")[1:-1])
+            assert tid not in held, rid
+            tb_ids.add(tid)
+        if r["track"] == "long_horizon":
+            assert rid.split("/")[1] not in scripted, rid
+        # no held-out task text leaks into any prompt either
+        text = json.dumps(r["record"]["messages"])
+        for tid in held:
+            assert f"[{tid}," not in text and f"[{tid}/" not in text, rid
+    assert len(tb_ids) == 40
+    assert report["heldout"]["term_bench"] == sorted(held)
+    assert sorted(report["heldout"]["long_horizon"]) == sorted(scripted)
+    # default stays the T0 stream: held-out tasks are present there
+    base, _ = gen.build_dataset(n_variants=3, n_recovery=4, n_generated=2)
+    assert any("/".join(r["record"]["id"].split("/")[1:-1]) in held
+               for r in base if r["track"] == "term_bench")
+    print("PASS test_heldout_split_excludes_eval_tasks")
+
+
 def test_manifest_matches_written_bytes():
     rows, _ = gen.build_dataset(n_variants=2, n_recovery=4, n_generated=2)
     with tempfile.TemporaryDirectory() as td:
@@ -224,6 +254,7 @@ def test_harness_sft_data_suite():
     test_term_bench_format_drills()
     test_hdl_format_drills()
     test_format_drills_compose_in_build_dataset()
+    test_heldout_split_excludes_eval_tasks()
     test_manifest_matches_written_bytes()
     _pass("test_harness_sft_data_suite",
           "Harness-protocol SFT dataset (T0): five tracks machine-generated "
@@ -236,7 +267,9 @@ def test_harness_sft_data_suite():
           "zero-shot term_bench first-command/DONE replies re-parse under "
           "the harness parser, HDL strict-format variants stay fence-free "
           "with a single module body, and the drill tracks compose into "
-          "build_dataset only when n_format > 0 (T0 stream untouched)")
+          "build_dataset only when n_format > 0 (T0 stream untouched); "
+          "heldout=True keeps 10 term_bench tasks and the scripted "
+          "long-horizon scenarios out of every training row")
 
 
 if __name__ == "__main__":

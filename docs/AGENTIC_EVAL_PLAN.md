@@ -337,6 +337,13 @@ weak-track failure classification on the r2 checkpoint, then a single
 one-epoch run. T2 pod run still requires explicit approval before any
 spend.
 
+**Held-out split (2026-11-30).** The T0 term_bench and long_horizon rows
+replay the same tasks the Agentic Index scores, so a model trained on
+them is scored on its own training tasks. `build_dataset(heldout=True)`
+keeps 10 of the 50 term_bench tasks and the five scripted long-horizon
+scenarios out of training; scores on those are the clean numbers. The
+default keeps the T0 stream unchanged.
+
 Data boundaries: all T0 rows are machine-generated from in-repo harness
 oracles — no upstream Terminal-Bench text, no teacher API, no external
 corpus. Decontamination against upstream task text still runs through the
