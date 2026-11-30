@@ -1170,6 +1170,12 @@ def test_kv_cache_analytic_suite():
 # all plain zero-fixture functions, ~7 s combined cold on CPU
 # (v111_office ~4.0 s writing real office files, v120_dna ~2.9 s, the
 # other two sub-0.1 s) — the backlog is now 81 files.
+# 2026-11-30 limitations round: test_v116_robot (T58 robot control,
+# mock mode + TrustGate gating) and test_v17_ic (T49 IC design +
+# verification, RTL/UVM with a mock model) moved from EXEMPT to FOLDED —
+# zero-fixture plain functions, ~8 s combined cold on CPU (nearly all of
+# it the 300-epoch toy DecisionHead fit inside the robot gating test;
+# the IC suite is sub-0.1 s) — the backlog is now 79 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1391,6 +1397,11 @@ FOLDED_SIDECARS = {
     "test_v111_office": "test_v111_office_suite",
     "test_v120_dna": "test_v120_dna_suite",
     "test_v122_crypto_cloud": "test_v122_crypto_cloud_suite",
+    # limitations round 2026-11-30: T58 robot control (mock mode +
+    # TrustGate gating, ~8 s cold for the toy DecisionHead fit) / T49 IC
+    # design+verification (RTL/UVM with mock model, <0.1 s)
+    "test_v116_robot": "test_v116_robot_suite",
+    "test_v17_ic": "test_v17_ic_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1432,9 +1443,8 @@ EXEMPT_SIDECARS = {
     'test_term_bench',
     'test_toy_bpe', 'test_trust_gate', 'test_trust_gate_clarify',
     'test_trust_gate_v2', 'test_tw_bench', 'test_uvm_bench', 'test_v110_github_pg',
-    'test_v116_robot',
     'test_v123_spatial', 'test_v13_mid_model', 'test_v14_qwen',
-    'test_v17_ic', 'test_v18_agent_plugins',
+    'test_v18_agent_plugins',
     'test_v19_extended', 'test_v533_mid', 'test_v5_cases',
     'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
     'test_zh_train_speed',
@@ -3713,6 +3723,37 @@ def test_v122_crypto_cloud_suite():
     _pass("test_v122_crypto_cloud_suite",
           "T64 crypto/cloud plugins: all 4 sidecar tests under the "
           "daily gate")
+
+
+def test_v116_robot_suite():
+    """T58 robot control plugin (mock mode + TrustGate gating) under the
+    daily gate: all three sidecar tests as-is. Measured cold cost ~8 s,
+    dominated by the 300-epoch toy DecisionHead fit inside
+    test_robot_trustgate_gating — no fixture, no network, no GPU."""
+    from helioslm_v5.tests import test_v116_robot as m
+    expected = {"test_robot_arm_and_gripper",
+                "test_robot_mock_movement",
+                "test_robot_trustgate_gating"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v116_robot_suite",
+          "T58 robot plugin: all 3 sidecar tests under the daily gate")
+
+
+def test_v17_ic_suite():
+    """T49 IC design + verification plugin (RTL/UVM, mock model) under
+    the daily gate: all four sidecar tests as-is."""
+    from helioslm_v5.tests import test_v17_ic as m
+    expected = {"test_coverage",
+                "test_ic_gen_and_lint",
+                "test_ic_lint_catches_errors",
+                "test_ic_workflow_end_to_end"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v17_ic_suite",
+          "T49 IC plugin: all 4 sidecar tests under the daily gate")
 
 
 def test_sidecar_coverage_guard():

@@ -519,6 +519,11 @@ TESTS = [
     case_upstream_suites.test_v111_office_suite,
     case_upstream_suites.test_v120_dna_suite,
     case_upstream_suites.test_v122_crypto_cloud_suite,
+    # limitations round (2026-11-30): T58 robot control (mock mode +
+    # TrustGate gating) and T49 IC design/verification plugins
+    # (~8 s cold combined, no fixtures, no network).
+    case_upstream_suites.test_v116_robot_suite,
+    case_upstream_suites.test_v17_ic_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
