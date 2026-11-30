@@ -1,5 +1,22 @@
 # HeliosLM v5 Changelog
 
+## v5.282 (2026-11-30) - harness SFT held-out split for clean T2 scoring
+
+`harness_sft_data.build_dataset(heldout=True)` keeps every 5th term_bench
+task (10 of 50, `heldout_term_ids()`) and the five scripted
+long_horizon SCENARIOS out of every training row, including the
+term_bench format drills. The default (`heldout=False`) still
+reproduces the T0 manifest (sha256 2dbceb15..., 99,134 rows).
+
+Why: the T3 run scored terminal and long_horizon on the same tasks the
+T0 rows replay, so those two scores measured recall of training tasks.
+With the split, the held-out tasks are a clean test set. The
+long_horizon variants share task families with three of the five
+scripted scenarios (different parameters), so that track is an
+in-family held-out, not a new-family one.
+
+Test: `case_harness_sft_data.test_heldout_split_excludes_eval_tasks`.
+
 ## v5.281 (2026-11-30) - four more harness-plugin sidecar folds (T47/T53/T62/T64)
 
 Daily-maintenance release. TESTS 244 -> 248; sidecar backlog 85 -> 81.

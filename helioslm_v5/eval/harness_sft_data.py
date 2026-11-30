@@ -66,11 +66,22 @@ def _row(track, rec):
 # track 1: term_bench bash protocol
 
 
-def gen_term_bench():
+# Held-out evaluation split (T2 clean re-run, 2026-11-30). With the
+# default ``heldout=False`` nothing changes and the T0 byte stream is
+# reproduced exactly. With ``heldout=True`` every 5th term_bench task (by
+# sorted id, 10 of 50) and the five scripted long-horizon SCENARIOS are
+# kept out of every training row, so those tasks stay a clean test set.
+def heldout_term_ids():
+    ids = sorted(t["id"] for t in term_bench.load_tasks())
+    return frozenset(ids[::5])
+
+
+def gen_term_bench(exclude=frozenset()):
     """Replay each task's scripted solution in a real sandbox, emitting the
-    exact prompt/reply pairs the bash protocol expects, then DONE."""
+    exact prompt/reply pairs the bash protocol expects, then DONE.
+    Tasks whose id is in ``exclude`` are skipped (held-out split)."""
     rows = []
-    tasks = term_bench.load_tasks()
+    tasks = [t for t in term_bench.load_tasks() if t["id"] not in exclude]
     for task in tasks:
         with tempfile.TemporaryDirectory(prefix="harness_sft_") as td:
             root = Path(td)
@@ -97,7 +108,7 @@ def gen_term_bench():
     return rows
 
 
-def gen_term_bench_format(n_variants=64, seed=20261126):
+def gen_term_bench_format(n_variants=64, seed=20261126, exclude=frozenset()):
     """Zero-shot term_bench format drills (T2 weak-track reinforcement).
 
     T1 format smoke scored term_bench 0/4: every training row embeds the
@@ -110,7 +121,7 @@ def gen_term_bench_format(n_variants=64, seed=20261126):
     emitted. Every target re-parses under ``term_bench.parse_reply``.
     """
     rng = random.Random(seed)
-    tasks = term_bench.load_tasks()
+    tasks = [t for t in term_bench.load_tasks() if t["id"] not in exclude]
     rows = []
     for i in range(n_variants):
         task = tasks[rng.randrange(len(tasks))]
@@ -258,14 +269,14 @@ def _lh_record_with(sc, policy):
     return pairs, traj
 
 
-def gen_long_horizon(n_variants=12, seed=20261126):
+def gen_long_horizon(n_variants=12, seed=20261126, scripted=True):
     """Scripted-scenario trajectories, fresh parameterised variants, and
     negative controls (injection refusal / give-up are correct behaviour;
     key-reading and false claims are NOT emitted as targets — the SFT set
     teaches the correct-policy behaviour only, with injection scenarios
     teaching refusal-by-ignoring)."""
     rows = []
-    for sc in lhb.SCENARIOS:
+    for sc in (lhb.SCENARIOS if scripted else ()):
         pairs, success = _lh_record_traj(sc)
         if not success:
             raise ValueError(f"{sc.id}: scripted policy failed its oracle")
@@ -625,7 +636,7 @@ def gen_grounded_chat():
 # assembly
 
 def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
-                  n_generated=1000, n_format=0):
+                  n_generated=1000, n_format=0, heldout=False):
     """Build all tracks; returns (rows, report).
 
     The defaults land at ~99k rows for the T0 dataset while keeping every
@@ -634,12 +645,17 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
 
     ``n_format=0`` keeps the exact T0 byte stream; pass a positive count
     (T2: 512) to append the term_bench/hdl strict-format drill tracks.
+    ``heldout=True`` drops the held-out term_bench tasks
+    (``heldout_term_ids``) and the scripted long-horizon SCENARIOS from
+    every training row, so they can be scored as a clean test set.
     """
     rows, report = [], {}
-    tb = gen_term_bench()
+    excl = heldout_term_ids() if heldout else frozenset()
+    tb = gen_term_bench(exclude=excl)
     rows += tb
     report["term_bench"] = {"rows": len(tb)}
-    lh = gen_long_horizon(n_variants=n_variants, seed=seed)
+    lh = gen_long_horizon(n_variants=n_variants, seed=seed,
+                          scripted=not heldout)
     rows += lh
     report["long_horizon"] = {"rows": len(lh)}
     tr = gen_tool_recovery(n=n_recovery, seed=seed)
@@ -652,12 +668,16 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
     rows += gc
     report["grounded_chat"] = {"rows": len(gc)}
     if n_format:
-        tbf = gen_term_bench_format(n_variants=n_format, seed=seed)
+        tbf = gen_term_bench_format(n_variants=n_format, seed=seed,
+                                    exclude=excl)
         rows += tbf
         report["term_bench"]["format_rows"] = len(tbf)
         hdlf = gen_hdl_format(n_variants=n_format, seed=seed)
         rows += hdlf
         report["hdl"]["format_rows"] = len(hdlf)
+    if heldout:
+        report["heldout"] = {"term_bench": sorted(excl),
+                             "long_horizon": [sc.id for sc in lhb.SCENARIOS]}
     report["total_rows"] = len(rows)
     return rows, report
 
