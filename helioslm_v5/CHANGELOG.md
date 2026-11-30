@@ -1,5 +1,26 @@
 # HeliosLM v5 Changelog
 
+## v5.281 (2026-11-30) - four more harness-plugin sidecar folds (T47/T53/T62/T64)
+
+Daily-maintenance release. TESTS 244 -> 248; sidecar backlog 85 -> 81.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-11-30, ~7 s combined,
+the T53 office round-trip writes dominating at ~4.0 s):
+
+- test_v15_math (T47 math augmentation plugins: numeric verify, math
+  workflow without/with scaffold).
+- test_v111_office (T53 office plugins: docx/xlsx/pptx round-trips
+  write real files, youtube stub).
+- test_v120_dna (T62 DNA analysis plugin: align, ops, PCR/restriction,
+  translate).
+- test_v122_crypto_cloud (T64 crypto / bench-v2 / cloud / math-v2
+  plugins).
+
+Upstream sync: #325 (docs-only) added `docs/EDGE_TRANSLATION_REQUEST.md`,
+a feature request for a translation edge model with a measured baseline;
+no code or version impact.
+
 ## v5.280 (2026-11-29) - four more harness-plugin sidecar folds (T51/T55/T60/T63)
 
 Daily-maintenance release. TESTS 240 -> 244; sidecar backlog 89 -> 85.

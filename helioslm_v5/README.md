@@ -1,5 +1,10 @@
-# HeliosLM v5.280 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.281 - DeepSeek/K3-Style Architecture
 
+v5.281 (2026-11-30): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v15_math/T47, test_v111_office/T53,
+test_v120_dna/T62, test_v122_crypto_cloud/T64; 132 folded / 81 exempt,
+TESTS 248, ~7 s cold combined on CPU, the T53 office round-trip writes
+dominating at ~4.0 s).
 v5.280 (2026-11-29): four more harness-plugin sidecars folded into the
 mandated daily gate (test_v19_common/T51, test_v113_media/T55,
 test_v118_robot_slam_vision/T60, test_v121_science/T63; 128 folded /

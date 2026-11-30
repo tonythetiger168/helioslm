@@ -1162,6 +1162,14 @@ def test_kv_cache_analytic_suite():
 # (v19_common ~9.0 s, v118 ~3.1 s, the other two sub-0.1 s) — the
 # backlog is now 85 files. test_v14_qwen's 2026-11-28 triage (real 0.6B
 # load on hosts with a qwen/ checkout) still stands.
+# 2026-11-30 daily-maintenance round: test_v15_math (T47 math
+# augmentation: symbolic verify + CoT scaffold), test_v111_office (T53
+# office plugins: excel/docx/pptx/youtube), test_v120_dna (T62 DNA
+# sequence analysis) and test_v122_crypto_cloud (T64 crypto /
+# benchmark-v2 / cloud / math-v2 plugins) moved from EXEMPT to FOLDED —
+# all plain zero-fixture functions, ~7 s combined cold on CPU
+# (v111_office ~4.0 s writing real office files, v120_dna ~2.9 s, the
+# other two sub-0.1 s) — the backlog is now 81 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1376,6 +1384,13 @@ FOLDED_SIDECARS = {
     "test_v113_media": "test_v113_media_suite",
     "test_v118_robot_slam_vision": "test_v118_robot_slam_vision_suite",
     "test_v121_science": "test_v121_science_suite",
+    # daily-maintenance round 2026-11-30 (v5.281): T47 math augmentation
+    # / T53 office plugins / T62 DNA analysis / T64 crypto+bench-v2+
+    # cloud+math-v2 plugins (all zero-fixture plain functions)
+    "test_v15_math": "test_v15_math_suite",
+    "test_v111_office": "test_v111_office_suite",
+    "test_v120_dna": "test_v120_dna_suite",
+    "test_v122_crypto_cloud": "test_v122_crypto_cloud_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1417,10 +1432,8 @@ EXEMPT_SIDECARS = {
     'test_term_bench',
     'test_toy_bpe', 'test_trust_gate', 'test_trust_gate_clarify',
     'test_trust_gate_v2', 'test_tw_bench', 'test_uvm_bench', 'test_v110_github_pg',
-    'test_v111_office',
     'test_v116_robot',
-    'test_v120_dna', 'test_v122_crypto_cloud',
-    'test_v123_spatial', 'test_v13_mid_model', 'test_v14_qwen', 'test_v15_math',
+    'test_v123_spatial', 'test_v13_mid_model', 'test_v14_qwen',
     'test_v17_ic', 'test_v18_agent_plugins',
     'test_v19_extended', 'test_v533_mid', 'test_v5_cases',
     'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
@@ -3638,6 +3651,68 @@ def test_v121_science_suite():
         getattr(m, name)()
     _pass("test_v121_science_suite",
           "T63 science plugins: all 4 sidecar tests under the daily gate")
+
+
+# 2026-11-30 daily-maintenance round: four more harness-plugin sidecars
+# folded into the daily gate. All are plain zero-fixture functions, so
+# each wrapper is a straight drift-guard + call-through. Wall-clock on
+# this machine (2026-11-30, CPU, cold): v111_office ~4.0 s (writes real
+# xlsx/docx/pptx files), v120_dna ~2.9 s, the other two sub-0.1 s —
+# ~7 s combined.
+
+
+def test_v15_math_suite():
+    """T47 math augmentation (symbolic verify + CoT scaffold) under the
+    daily gate: all three sidecar tests as-is."""
+    from helioslm_v5.tests import test_v15_math as m
+    expected = {"test_math_verify_numeric",
+                "test_math_workflow_no_scaffold",
+                "test_math_workflow_with_scaffold"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v15_math_suite",
+          "T47 math plugins: all 3 sidecar tests under the daily gate")
+
+
+def test_v111_office_suite():
+    """T53 office harness plugins (excel / docx / pptx / youtube) under
+    the daily gate: all four sidecar tests as-is."""
+    from helioslm_v5.tests import test_v111_office as m
+    expected = {"test_docx_roundtrip", "test_excel_roundtrip",
+                "test_pptx_write", "test_youtube_stub"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v111_office_suite",
+          "T53 office plugins: all 4 sidecar tests under the daily gate")
+
+
+def test_v120_dna_suite():
+    """T62 DNA sequence analysis plugin under the daily gate: all four
+    sidecar tests as-is."""
+    from helioslm_v5.tests import test_v120_dna as m
+    expected = {"test_dna_align", "test_dna_ops",
+                "test_dna_pcr_and_restriction", "test_dna_translate"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v120_dna_suite",
+          "T62 DNA plugin: all 4 sidecar tests under the daily gate")
+
+
+def test_v122_crypto_cloud_suite():
+    """T64 crypto / benchmark-v2 / cloud / math-v2 harness plugins under
+    the daily gate: all four sidecar tests as-is."""
+    from helioslm_v5.tests import test_v122_crypto_cloud as m
+    expected = {"test_bench_v2_trend", "test_cloud_stubs",
+                "test_crypto_roundtrip", "test_math_v2"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v122_crypto_cloud_suite",
+          "T64 crypto/cloud plugins: all 4 sidecar tests under the "
+          "daily gate")
 
 
 def test_sidecar_coverage_guard():

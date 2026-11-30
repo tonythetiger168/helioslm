@@ -512,6 +512,13 @@ TESTS = [
     case_upstream_suites.test_v113_media_suite,
     case_upstream_suites.test_v118_robot_slam_vision_suite,
     case_upstream_suites.test_v121_science_suite,
+    # daily-maintenance round (2026-11-30): four more harness-plugin
+    # sidecars folded — T47 math augmentation, T53 office plugins,
+    # T62 DNA analysis, T64 crypto/cloud plugins (~7 s cold combined).
+    case_upstream_suites.test_v15_math_suite,
+    case_upstream_suites.test_v111_office_suite,
+    case_upstream_suites.test_v120_dna_suite,
+    case_upstream_suites.test_v122_crypto_cloud_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

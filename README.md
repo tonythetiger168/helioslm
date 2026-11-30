@@ -572,11 +572,11 @@ As of 2026-10-31:
 
 The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md).
 
+- **v5.281** — four more harness-plugin sidecar suites folded into the daily gate (T47 math augmentation, T53 office plugins, T62 DNA analysis, T64 crypto/cloud plugins; 132 folded / 81 exempt, TESTS 248)
 - **v5.280** — four more harness-plugin sidecar suites folded into the daily gate (T51 common batch 1, T55 video/audio, T60 robot/SLAM/vision, T63 science plugins; 128 folded / 85 exempt, TESTS 244); CHANGELOG records the 2026-11-28 T48/T59 fold (TESTS 238→240) that landed without an entry
 - **v5.279** — web UI: fix v2 local checkpoint loading (correct config import, repo-root sys.path, strict=True with error reporting); v1 UI loopback-only with shared Host/Origin checks (#324)
 - **v5.278** — four harness-plugin sidecar suites folded into the daily gate (T54 niche, T56 blender/omi, T57 benchmark+report, T61 voice/UI/drive; 122 folded / 91 exempt, TESTS 238); CHANGELOG records the four 2026-11-27 interim merges (#320 T2 format drills, #321 T2 sizing docs, T15/T34 fold, #322 std_bench CI fix)
 - **v5.277** — four more sidecar suites folded into the daily gate (T30 calibrated router, T93/T94 learned CSA compressors, T23 KV compressor; 116 folded / 97 exempt, TESTS 232); gate exit-code fix for nested _pass rows; two Windows harness fixes (tbench fixture CRLF bytes, sandbox git PATH)
-- **v5.276** — CHANGELOG catch-up for #296–#318 (agentic candidate run, Harbor smoke contracts, T0 harness SFT data builder, CLAUDE.md); no code change
 
 ## License
 
