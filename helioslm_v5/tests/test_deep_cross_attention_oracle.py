@@ -1,4 +1,5 @@
-import pytest
+import unittest
+
 import torch
 
 from helioslm_v5.src.deep_cross_attention_oracle import CrossDepthAttention
@@ -35,7 +36,7 @@ def test_prefix_and_invalid_history():
     x = torch.randn(2, 5, 4, dtype=torch.double)
     h = [torch.randn_like(x) for _ in range(3)]
     torch.testing.assert_close(m(x, h)[:, :2], m(x[:, :2], [s[:, :2] for s in h]))
-    with pytest.raises(ValueError):
+    with unittest.TestCase().assertRaises(ValueError):
         m(x, [])
-    with pytest.raises(ValueError):
+    with unittest.TestCase().assertRaises(ValueError):
         m(x, [h[0][:, :2]])

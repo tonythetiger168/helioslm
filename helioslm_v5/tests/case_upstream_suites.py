@@ -1268,6 +1268,7 @@ FOLDED_SIDECARS = {
     # longctx needle probes / T39 grounded replay / T35 RLCD head /
     # v5.42 mini-bench harness
     "test_attn_res": "test_attn_res_suite",
+    "test_deep_cross_attention_oracle": "test_attn_res_suite",
     "test_longctx": "test_longctx_suite",
     "test_grounded_replay": "test_grounded_replay_suite",
     "test_rlcd_head": "test_rlcd_head_suite",
@@ -2907,15 +2908,18 @@ def test_cpt_pilot_suite():
 
 
 def test_attn_res_suite():
-    """T12 attention-residual mixer oracles under the daily gate. One
-    plain function: toy-stack determinism and migration gates."""
+    """Attention-residual and cross-depth reference oracles."""
     from helioslm_v5.tests import test_attn_res as m
+    from helioslm_v5.tests import test_deep_cross_attention_oracle as dca
     expected = {"test_t12_attnres_oracles"}
     _drift_guard(m, expected)
+    _drift_guard(dca, {"test_reference_and_gradients",
+                       "test_prefix_and_invalid_history"})
     m.test_t12_attnres_oracles()
+    dca.test_reference_and_gradients()
+    dca.test_prefix_and_invalid_history()
     _pass("test_attn_res_suite",
-          "T12 attn-res mixer: 1 sidecar test under the daily gate")
-
+          "AttnRes and DCA reference: 3 sidecar tests under the daily gate")
 
 def test_longctx_suite():
     """Long-context needle probes under the daily gate. One plain
