@@ -1,5 +1,27 @@
 # HeliosLM v5 Changelog
 
+## v5.284 (2026-12-01) - procedural term_bench training tasks
+
+Harness SFT data only; no model or runtime change.
+
+- New `helioslm_v5/eval/term_bench_gen.py`: 17 task families (log
+  counting/filtering, CSV sums and max, sorting, renames, in-place
+  replace, head/tail, JSON and INI edits, cron step, off-by-one fix,
+  directory layout, e-mail extraction, word count) with randomized names,
+  data and phrasing. `generate(n, seed)` drops any task whose instruction
+  or (files, solution) signature matches a term_bench eval task, runs each
+  reference solution in the term_bench sandbox and keeps only tasks whose
+  checker passes. Measured on CPU: 2,000 tasks in ~14 s, 0 checker
+  failures, 13 duplicates rejected, >=108 tasks per family.
+- `harness_sft_data.build_dataset(heldout="all", n_term_gen=N)`: hold out
+  all 50 term_bench eval tasks and all scripted long_horizon scenarios,
+  and replay N generated tasks instead. Format drills draw from the
+  non-held-out pool plus the generated tasks. Default builds are
+  unchanged (T0, T2 and T2-clean manifests reproduce byte for byte).
+- Tests: `case_harness_sft_data` checks generated tasks are unique,
+  verified, deterministic and disjoint from the eval set, and that a
+  `heldout="all"` build contains no eval task id.
+
 ## v5.283 (2026-12-01) - four more harness-plugin sidecar folds (T50/T51-ext/T165/T105)
 
 Daily-maintenance release. TESTS 250 -> 254; sidecar backlog 79 -> 75.
