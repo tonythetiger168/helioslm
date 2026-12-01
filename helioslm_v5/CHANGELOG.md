@@ -1,5 +1,30 @@
 # HeliosLM v5 Changelog
 
+## v5.283 (2026-12-01) - four more harness-plugin sidecar folds (T50/T51-ext/T165/T105)
+
+Daily-maintenance release. TESTS 250 -> 254; sidecar backlog 79 -> 75.
+
+Bookkeeping note: the 2026-11-30 limitations round (2eb6a26, T58
+robot-control + T49 IC-design folds, TESTS 248 -> 250) landed without a
+CHANGELOG entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-12-01, ~10.5 s
+combined):
+
+- test_v18_agent_plugins (T50 memory/terminal/fetch/filesystem/time
+  plugins, ~5.8 s, the gated-terminal arm dominating).
+- test_v19_extended (T51 sqlite/github/search/slack/excel plugins,
+  ~0.5 s; github/slack arms pin the no-token degradation path).
+- test_v123_spatial (T165 pano2world client against an in-process stub
+  server, ~3.1 s; no GPU, no pano2world checkout, no external network).
+- test_mtp_light (T105 MiMo-style light MTP head, ~1.1 s; pins default
+  style unchanged, light-style parameter delta, window mask oracle).
+
+test_toy_bpe and the test_kda_chunked / test_kda_subchunk pair were
+evaluated as candidates and left EXEMPT: they are pytest-shaped
+(parametrize / raises), and the gate runs no pytest shims.
+
 ## v5.282 (2026-11-30) - harness SFT held-out split for clean T2 scoring
 
 `harness_sft_data.build_dataset(heldout=True)` keeps every 5th term_bench

@@ -1176,6 +1176,14 @@ def test_kv_cache_analytic_suite():
 # zero-fixture plain functions, ~8 s combined cold on CPU (nearly all of
 # it the 300-epoch toy DecisionHead fit inside the robot gating test;
 # the IC suite is sub-0.1 s) — the backlog is now 79 files.
+# 2026-12-01 daily-maintenance round: test_v18_agent_plugins (T50
+# memory/terminal/fetch/fs/time plugins), test_v19_extended (T51
+# sqlite/github/search/slack/excel plugins), test_v123_spatial (T165
+# pano2world client against an in-process stub server) and
+# test_mtp_light (T105 MiMo-style light MTP head) moved from EXEMPT to
+# FOLDED — all plain zero-fixture functions, ~10.5 s combined cold on
+# CPU (v18_agent ~5.8 s, v123_spatial ~3.1 s, mtp_light ~1.1 s,
+# v19_extended ~0.5 s) — the backlog is now 75 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1402,6 +1410,13 @@ FOLDED_SIDECARS = {
     # design+verification (RTL/UVM with mock model, <0.1 s)
     "test_v116_robot": "test_v116_robot_suite",
     "test_v17_ic": "test_v17_ic_suite",
+    # daily-maintenance round 2026-12-01 (v5.283): T50 agent plugins /
+    # T51 extended plugins / T165 spatial plugin (stub server, no GPU) /
+    # T105 MiMo-style light MTP head (all zero-fixture plain functions)
+    "test_v18_agent_plugins": "test_v18_agent_plugins_suite",
+    "test_v19_extended": "test_v19_extended_suite",
+    "test_v123_spatial": "test_v123_spatial_suite",
+    "test_mtp_light": "test_mtp_light_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1428,7 +1443,7 @@ EXEMPT_SIDECARS = {
     'test_longctx_harness',
     'test_midtrain',
     'test_mimo_hybrid', 'test_mla_expanded_training',
-    'test_mopd', 'test_mtp_light', 'test_mtp_rollout',
+    'test_mopd', 'test_mtp_rollout',
     'test_multiseed', 'test_nope_temperature',     'test_noul_continuous', 'test_nvfp4_qat_e2e',
     # Binds 127.0.0.1 (ephemeral port); same exemption as test_hsh_web.
     'test_openai_stream_smoke',
@@ -1443,9 +1458,8 @@ EXEMPT_SIDECARS = {
     'test_term_bench',
     'test_toy_bpe', 'test_trust_gate', 'test_trust_gate_clarify',
     'test_trust_gate_v2', 'test_tw_bench', 'test_uvm_bench', 'test_v110_github_pg',
-    'test_v123_spatial', 'test_v13_mid_model', 'test_v14_qwen',
-    'test_v18_agent_plugins',
-    'test_v19_extended', 'test_v533_mid', 'test_v5_cases',
+    'test_v13_mid_model', 'test_v14_qwen',
+    'test_v533_mid', 'test_v5_cases',
     'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
     'test_zh_train_speed',
 }
@@ -3754,6 +3768,81 @@ def test_v17_ic_suite():
         getattr(m, name)()
     _pass("test_v17_ic_suite",
           "T49 IC plugin: all 4 sidecar tests under the daily gate")
+
+
+# 2026-12-01 daily-maintenance round: four more harness-plugin sidecars
+# folded into the daily gate. All are plain zero-fixture functions, so
+# each wrapper is a straight drift-guard + call-through. Wall-clock on
+# this machine (2026-12-01, CPU, cold): v18_agent ~5.8 s (gated-terminal
+# arm), v123_spatial ~3.1 s (in-process stub HTTP server, no GPU),
+# mtp_light ~1.1 s, v19_extended ~0.5 s — ~10.5 s combined.
+
+
+def test_v18_agent_plugins_suite():
+    """T50 DeepSeek-harness style agent plugins (memory / terminal /
+    fetch / filesystem / time) under the daily gate: all five sidecar
+    tests as-is."""
+    from helioslm_v5.tests import test_v18_agent_plugins as m
+    expected = {"test_fetch", "test_filesystem_roundtrip",
+                "test_memory_recall", "test_terminal_gated", "test_time"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v18_agent_plugins_suite",
+          "T50 agent plugins: all 5 sidecar tests under the daily gate")
+
+
+def test_v19_extended_suite():
+    """T51 extended harness plugins (sqlite / github / search / slack /
+    excel) under the daily gate: all five sidecar tests as-is. The
+    github/slack arms pin the no-token degradation path, so no network
+    is touched."""
+    from helioslm_v5.tests import test_v19_extended as m
+    expected = {"test_excel_csv_fallback", "test_github_no_token",
+                "test_search_offline", "test_slack_no_token",
+                "test_sqlite"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v19_extended_suite",
+          "T51 extended plugins: all 5 sidecar tests under the daily "
+          "gate")
+
+
+def test_v123_spatial_suite():
+    """T165 spatial plugin (pano2world client) under the daily gate: all
+    three sidecar tests as-is. The client talks to an in-process stub
+    server speaking the pano2world API with a fixed scene — no GPU, no
+    pano2world checkout, no external network."""
+    from helioslm_v5.tests import test_v123_spatial as m
+    expected = {"test_spatial_errors_are_dicts",
+                "test_spatial_generate_needs_trustgate",
+                "test_spatial_generate_scene_query"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v123_spatial_suite",
+          "T165 spatial plugin: all 3 sidecar tests under the daily "
+          "gate")
+
+
+def test_mtp_light_suite():
+    """T105 MiMo-style light MTP head (v5.67, roadmap B2-5) under the
+    daily gate: all seven sidecar tests as-is. Pins default style
+    unchanged (same state-dict keys/shapes, same MTP logits), the light
+    style's parameter delta by exactly the FFN difference, the window
+    mask oracle, and that the inference path is unaffected."""
+    from helioslm_v5.tests import test_mtp_light as m
+    expected = {"test_ab_artifact", "test_default_unchanged",
+                "test_inference_path_unaffected_by_window",
+                "test_light_receptive_field", "test_light_sizes",
+                "test_validation", "test_window_mask_oracle"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_mtp_light_suite",
+          "T105 light MTP head: all 7 sidecar tests under the daily "
+          "gate")
 
 
 def test_sidecar_coverage_guard():

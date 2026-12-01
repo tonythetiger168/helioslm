@@ -524,6 +524,14 @@ TESTS = [
     # (~8 s cold combined, no fixtures, no network).
     case_upstream_suites.test_v116_robot_suite,
     case_upstream_suites.test_v17_ic_suite,
+    # daily-maintenance round (2026-12-01): four more harness-plugin
+    # sidecars folded — T50 agent plugins, T51 extended plugins,
+    # T165 spatial plugin (stub server), T105 light MTP head
+    # (~10.5 s cold combined).
+    case_upstream_suites.test_v18_agent_plugins_suite,
+    case_upstream_suites.test_v19_extended_suite,
+    case_upstream_suites.test_v123_spatial_suite,
+    case_upstream_suites.test_mtp_light_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

@@ -1,5 +1,18 @@
-# HeliosLM v5.281 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.283 - DeepSeek/K3-Style Architecture
 
+v5.283 (2026-12-01): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v18_agent_plugins/T50, test_v19_extended/T51,
+test_v123_spatial/T165, test_mtp_light/T105; 138 folded / 75 exempt,
+TESTS 254, ~10.5 s cold combined on CPU). test_toy_bpe and the
+test_kda_chunked/test_kda_subchunk pair were evaluated and stay EXEMPT
+(pytest-shaped: parametrize/raises; the gate runs no pytest shims). The
+entry also records the 2026-11-30 T58/T49 fold (TESTS 248 -> 250) that
+landed without a CHANGELOG entry.
+v5.282 (2026-11-30): harness SFT held-out split for clean T2 scoring
+(#327) — build_dataset(heldout=True) keeps every 5th term_bench task
+and the five scripted long_horizon scenarios out of all training rows,
+so the T3 terminal/long_horizon scores no longer measure recall of
+training tasks.
 v5.281 (2026-11-30): four more harness-plugin sidecars folded into the
 mandated daily gate (test_v15_math/T47, test_v111_office/T53,
 test_v120_dna/T62, test_v122_crypto_cloud/T64; 132 folded / 81 exempt,
