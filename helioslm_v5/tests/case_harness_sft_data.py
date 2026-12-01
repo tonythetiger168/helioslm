@@ -224,6 +224,42 @@ def test_heldout_split_excludes_eval_tasks():
     print("PASS test_heldout_split_excludes_eval_tasks")
 
 
+def test_term_bench_gen_tasks_unique_and_verified():
+    from helioslm_v5.eval import term_bench_gen
+    tasks, rep = term_bench_gen.generate(68, seed=11, check=True)
+    assert len(tasks) == 68 and rep["rejected_check"] == 0, rep
+    # every family is exercised
+    assert all(v >= 3 for v in rep["per_family"].values()), rep
+    evals = term_bench.load_tasks()
+    eval_instr = {t["instruction"].strip() for t in evals}
+    eval_ids = {t["id"] for t in evals}
+    assert len({t["instruction"] for t in tasks}) == len(tasks)
+    for t in tasks:
+        assert t["id"].startswith("gen/") and t["id"] not in eval_ids
+        assert t["instruction"].strip() not in eval_instr
+    # same seed -> same tasks (deterministic)
+    again, _ = term_bench_gen.generate(68, seed=11, check=False)
+    assert [t["instruction"] for t in again] == \
+        [t["instruction"] for t in tasks]
+    print("PASS test_term_bench_gen_tasks_unique_and_verified")
+
+
+def test_heldout_all_with_generated_tasks():
+    rows, report = gen.build_dataset(n_variants=3, n_recovery=4,
+                                     n_generated=2, n_format=20,
+                                     heldout="all", n_term_gen=17)
+    eval_ids = {t["id"] for t in term_bench.load_tasks()}
+    tb_rows = [r for r in rows if r["track"] == "term_bench"]
+    assert tb_rows and report["term_bench"]["generated_tasks"] == 17
+    for r in tb_rows:
+        tid = "/".join(r["record"]["id"].split("/")[1:-1])
+        assert tid not in eval_ids, r["record"]["id"]
+        text = json.dumps(r["record"]["messages"])
+        for e in eval_ids:
+            assert f"[{e}," not in text and f"[{e}/" not in text
+    print("PASS test_heldout_all_with_generated_tasks")
+
+
 def test_manifest_matches_written_bytes():
     rows, _ = gen.build_dataset(n_variants=2, n_recovery=4, n_generated=2)
     with tempfile.TemporaryDirectory() as td:
@@ -255,6 +291,8 @@ def test_harness_sft_data_suite():
     test_hdl_format_drills()
     test_format_drills_compose_in_build_dataset()
     test_heldout_split_excludes_eval_tasks()
+    test_term_bench_gen_tasks_unique_and_verified()
+    test_heldout_all_with_generated_tasks()
     test_manifest_matches_written_bytes()
     _pass("test_harness_sft_data_suite",
           "Harness-protocol SFT dataset (T0): five tracks machine-generated "
@@ -269,7 +307,9 @@ def test_harness_sft_data_suite():
           "with a single module body, and the drill tracks compose into "
           "build_dataset only when n_format > 0 (T0 stream untouched); "
           "heldout=True keeps 10 term_bench tasks and the scripted "
-          "long-horizon scenarios out of every training row")
+          "long-horizon scenarios out of every training row; generated "
+          "term_bench tasks are unique, never equal an evaluation task and "
+          "their scripted solutions reproduce the golden final state")
 
 
 if __name__ == "__main__":

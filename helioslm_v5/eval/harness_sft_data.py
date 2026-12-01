@@ -76,12 +76,16 @@ def heldout_term_ids():
     return frozenset(ids[::5])
 
 
-def gen_term_bench(exclude=frozenset()):
+def gen_term_bench(exclude=frozenset(), tasks=None):
     """Replay each task's scripted solution in a real sandbox, emitting the
     exact prompt/reply pairs the bash protocol expects, then DONE.
-    Tasks whose id is in ``exclude`` are skipped (held-out split)."""
+    Tasks whose id is in ``exclude`` are skipped (held-out split).
+    ``tasks`` replaces the evaluation tasks with another list in the same
+    schema (e.g. ``term_bench_gen.generate``)."""
     rows = []
-    tasks = [t for t in term_bench.load_tasks() if t["id"] not in exclude]
+    if tasks is None:
+        tasks = term_bench.load_tasks()
+    tasks = [t for t in tasks if t["id"] not in exclude]
     for task in tasks:
         with tempfile.TemporaryDirectory(prefix="harness_sft_") as td:
             root = Path(td)
@@ -108,7 +112,8 @@ def gen_term_bench(exclude=frozenset()):
     return rows
 
 
-def gen_term_bench_format(n_variants=64, seed=20261126, exclude=frozenset()):
+def gen_term_bench_format(n_variants=64, seed=20261126, exclude=frozenset(),
+                          tasks=None):
     """Zero-shot term_bench format drills (T2 weak-track reinforcement).
 
     T1 format smoke scored term_bench 0/4: every training row embeds the
@@ -121,7 +126,9 @@ def gen_term_bench_format(n_variants=64, seed=20261126, exclude=frozenset()):
     emitted. Every target re-parses under ``term_bench.parse_reply``.
     """
     rng = random.Random(seed)
-    tasks = [t for t in term_bench.load_tasks() if t["id"] not in exclude]
+    if tasks is None:
+        tasks = term_bench.load_tasks()
+    tasks = [t for t in tasks if t["id"] not in exclude]
     rows = []
     for i in range(n_variants):
         task = tasks[rng.randrange(len(tasks))]
@@ -636,7 +643,8 @@ def gen_grounded_chat():
 # assembly
 
 def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
-                  n_generated=1000, n_format=0, heldout=False):
+                  n_generated=1000, n_format=0, heldout=False,
+                  n_term_gen=0):
     """Build all tracks; returns (rows, report).
 
     The defaults land at ~99k rows for the T0 dataset while keeping every
@@ -648,12 +656,29 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
     ``heldout=True`` drops the held-out term_bench tasks
     (``heldout_term_ids``) and the scripted long-horizon SCENARIOS from
     every training row, so they can be scored as a clean test set.
+    ``heldout="all"`` keeps ALL 50 term_bench evaluation tasks (and the
+    scripted SCENARIOS) out of training; pair it with ``n_term_gen``.
+    ``n_term_gen`` > 0 adds that many procedurally generated term_bench
+    style tasks (``term_bench_gen``, never equal to an evaluation task);
+    the term_bench format drills then also draw from them.
     """
     rows, report = [], {}
-    excl = heldout_term_ids() if heldout else frozenset()
+    if heldout == "all":
+        excl = frozenset(t["id"] for t in term_bench.load_tasks())
+    else:
+        excl = heldout_term_ids() if heldout else frozenset()
     tb = gen_term_bench(exclude=excl)
     rows += tb
     report["term_bench"] = {"rows": len(tb)}
+    gen_tasks = []
+    if n_term_gen:
+        from helioslm_v5.eval import term_bench_gen
+        gen_tasks, gen_rep = term_bench_gen.generate(n_term_gen)
+        tbg = gen_term_bench(tasks=gen_tasks)
+        rows += tbg
+        report["term_bench"]["generated_tasks"] = len(gen_tasks)
+        report["term_bench"]["generated_rows"] = len(tbg)
+        report["term_bench"]["generated_per_family"] = gen_rep["per_family"]
     lh = gen_long_horizon(n_variants=n_variants, seed=seed,
                           scripted=not heldout)
     rows += lh
@@ -668,8 +693,10 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
     rows += gc
     report["grounded_chat"] = {"rows": len(gc)}
     if n_format:
+        drill_pool = [t for t in term_bench.load_tasks()
+                      if t["id"] not in excl] + gen_tasks
         tbf = gen_term_bench_format(n_variants=n_format, seed=seed,
-                                    exclude=excl)
+                                    tasks=drill_pool)
         rows += tbf
         report["term_bench"]["format_rows"] = len(tbf)
         hdlf = gen_hdl_format(n_variants=n_format, seed=seed)
