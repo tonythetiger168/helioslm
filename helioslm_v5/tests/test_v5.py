@@ -532,6 +532,11 @@ TESTS = [
     case_upstream_suites.test_v19_extended_suite,
     case_upstream_suites.test_v123_spatial_suite,
     case_upstream_suites.test_mtp_light_suite,
+    # limitations round (2026-12-01): T109 cross-layer KV sharing and
+    # T116 quantile balancing MoE routing (~13 s cold combined, no
+    # fixtures, no network).
+    case_upstream_suites.test_kv_share_suite,
+    case_upstream_suites.test_quantile_balancing_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

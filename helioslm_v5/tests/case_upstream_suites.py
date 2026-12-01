@@ -907,7 +907,12 @@ def test_hsh_presets_suite():
     preset tool isolation + persona, creator inspect, patches
     insert/replace/remove/disable and refusals, preset unwind with the
     Agents service, the minimal-preset end-to-end edit, and bash
-    background jobs. tmp_path gets a real TemporaryDirectory."""
+    background jobs. tmp_path gets a real TemporaryDirectory.
+    Windows teardown race (observed 2026-12-01, WinError 32): the bash
+    cases spawn real child processes whose cwd handle can briefly keep
+    the temp dir locked after the test body returns, so cleanup gets
+    ignore_cleanup_errors=True — the assertions above are unaffected;
+    a leftover temp dir is reclaimed by the OS temp sweeper."""
     from helioslm_v5.tests import test_hsh_presets as m
     expected = {"test_workspace_confinement", "test_bash", "test_editor",
                 "test_fs_and_todo", "test_ptc_code_mode",
@@ -918,7 +923,7 @@ def test_hsh_presets_suite():
                 "test_bash_jobs"}
     _drift_guard(m, expected)
     for name in sorted(expected):
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             getattr(m, name)(Path(t))
     _pass("test_hsh_presets_suite",
           "hsh H5 presets/builtins: all 11 sidecar tests under the daily "
@@ -1184,6 +1189,13 @@ def test_kv_cache_analytic_suite():
 # FOLDED — all plain zero-fixture functions, ~10.5 s combined cold on
 # CPU (v18_agent ~5.8 s, v123_spatial ~3.1 s, mtp_light ~1.1 s,
 # v19_extended ~0.5 s) — the backlog is now 75 files.
+# 2026-12-01 limitations round: test_kv_share (T109 cross-layer KV
+# sharing, Gemma 3n/4-style MLA KV reuse) and test_quantile_balancing
+# (T116 Stable LatentMoE quantile balancing routing) moved from EXEMPT
+# to FOLDED — zero-fixture plain torch functions, ~13 s combined cold
+# on CPU (kv_share ~10.8 s building real MLA modules incl. an oracle
+# attention comparison, quantile_balancing ~2.0 s) — the backlog is
+# now 73 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1417,6 +1429,10 @@ FOLDED_SIDECARS = {
     "test_v19_extended": "test_v19_extended_suite",
     "test_v123_spatial": "test_v123_spatial_suite",
     "test_mtp_light": "test_mtp_light_suite",
+    # limitations round 2026-12-01: T109 cross-layer KV sharing (MLA,
+    # ~11 s cold) / T116 quantile balancing MoE routing (~2 s cold)
+    "test_kv_share": "test_kv_share_suite",
+    "test_quantile_balancing": "test_quantile_balancing_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1438,7 +1454,7 @@ EXEMPT_SIDECARS = {
     'test_hsh_skills',
     'test_hsh_web',
     'test_k3_llamacpp_parts', 'test_kda_chunked', 'test_kda_subchunk',
-    'test_kv_share', 'test_llamacpp_export', 'test_llamacpp_kimi_k3',
+    'test_llamacpp_export', 'test_llamacpp_kimi_k3',
     'test_llamacpp_tokenizer', 'test_lm_decision_head', 'test_lm_harness', 'test_logit_kd',
     'test_longctx_harness',
     'test_midtrain',
@@ -1451,7 +1467,7 @@ EXEMPT_SIDECARS = {
     # exemption as test_openai_stream_smoke. pytest still runs it in CI.
     'test_distill_local_3070',
     'test_ple',
-    'test_probe_api', 'test_prune_kd_gemma4', 'test_quant_calib', 'test_quantile_balancing', 'test_qwen_next',
+    'test_probe_api', 'test_prune_kd_gemma4', 'test_quant_calib', 'test_qwen_next',
     'test_repo_longctx',
     'test_rtllm_bench', 'test_selfgen_meta',
     'test_smebu_sandwich', 'test_std_bench', 'test_swarm_parallel',
@@ -3843,6 +3859,46 @@ def test_mtp_light_suite():
     _pass("test_mtp_light_suite",
           "T105 light MTP head: all 7 sidecar tests under the daily "
           "gate")
+
+
+def test_kv_share_suite():
+    """T109 cross-layer KV sharing (Gemma 3n/4-style MLA KV reuse)
+    under the daily gate: all seven sidecar tests as-is. Measured cold
+    cost ~11 s on CPU (builds real MLA modules; incl. an oracle
+    attention comparison) — no fixture, no network, no GPU."""
+    from helioslm_v5.tests import test_kv_share as m
+    expected = {"test_ab_artifact",
+                "test_cache_aliasing_and_bytes",
+                "test_decode_paths_and_grad",
+                "test_defaults_unchanged",
+                "test_oracle_against_manual_attention",
+                "test_structure",
+                "test_validation"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_kv_share_suite",
+          "T109 KV sharing: all 7 sidecar tests under the daily gate")
+
+
+def test_quantile_balancing_suite():
+    """T116 Stable LatentMoE quantile balancing (Kimi K3-style global
+    histogram routing) under the daily gate: all six sidecar tests
+    as-is. Measured cold cost ~2 s on CPU — no fixture, no network,
+    no GPU."""
+    from helioslm_v5.tests import test_quantile_balancing as m
+    expected = {"test_ab_artifact",
+                "test_centred_and_ranking_invariant",
+                "test_guards_and_state",
+                "test_histogram_quantile",
+                "test_repeated_updates_balance_a_fixed_batch",
+                "test_summed_histograms_are_global"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_quantile_balancing_suite",
+          "T116 quantile balancing: all 6 sidecar tests under the "
+          "daily gate")
 
 
 def test_sidecar_coverage_guard():
