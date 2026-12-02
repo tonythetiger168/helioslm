@@ -1,5 +1,31 @@
 # HeliosLM v5 Changelog
 
+## v5.286 (2026-12-02) - multi-step term_bench training trajectories (generator v2)
+
+Harness SFT data only; no model or runtime change.
+
+The v5.284 run (10,000 generated one-command tasks, all 50 evaluation
+tasks held out) scored 0/50 on term_bench: 451 of 480 evaluation steps
+were invalid replies after step 1, and first commands reused the
+generator's small name pool instead of the names in the instruction.
+
+- `term_bench_gen.generate(..., version=2)`:
+  - File and directory names come from a large space (realistic stems,
+    stem+pseudo-word, random pseudo-words) instead of a 35-word pool.
+  - Each solution becomes a trajectory: read-only look (`ls`, `cat` or
+    `head` of the named files), the scripted command(s), a read-only
+    check of the produced files, then DONE. Prompts after step 1 carry
+    the real command output.
+  - About 25% of tasks first `cat` a one-letter misspelling of the input
+    file, get the real shell error, then `ls` and continue. The failing
+    step is marked `allow_fail`; it appears in later prompts' history but
+    is never a training target or a format drill.
+  - Measured on CPU: 2,000 tasks, 0 checker failures, 3 duplicates
+    rejected, >=115 per family, 465 recovery trajectories, 3-7 steps.
+- `version=1` (default) is unchanged; `build_dataset(...,
+  term_gen_version=2)` selects v2.
+- Tests: `case_harness_sft_data.test_term_bench_gen_v2_multistep`.
+
 ## v5.285 (2026-12-02) - five more sidecar folds (T107/T108/T115/T128/DecisionHead)
 
 Daily-maintenance release. TESTS 256 -> 261; sidecar backlog 73 -> 68.
