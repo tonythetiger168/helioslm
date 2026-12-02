@@ -1209,6 +1209,13 @@ def test_kv_cache_analytic_suite():
 # Windows file-lock on tempdir teardown (WinError 32) — same failure
 # class as the hsh_presets teardown fixed on 2026-12-01; needs the
 # memmap released before cleanup before it can fold.
+# 2026-12-02 limitations round: test_logit_kd (T125 LB4 cross-tokenizer
+# logit KD) moved from EXEMPT to FOLDED after exactly that fix —
+# TokenShard/KDShard grew close() (+ context manager), KDShard.__init__
+# releases its three memmaps on the refusal path, and the two shard
+# tests close their handles before the TemporaryDirectory teardown.
+# ~5 s cold on CPU plus one torch import; test_build_script loud-SKIPs
+# where `tokenizers` is absent. The backlog is now 67 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1455,6 +1462,10 @@ FOLDED_SIDECARS = {
     "test_mopd": "test_mopd_suite",
     "test_ple": "test_ple_suite",
     "test_lm_decision_head": "test_lm_decision_head_suite",
+    # limitations round 2026-12-02: T125 LB4 cross-tokenizer logit KD,
+    # folded together with the TokenShard/KDShard memmap close() fix it
+    # needed on Windows (~5 s cold + one torch import)
+    "test_logit_kd": "test_logit_kd_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1477,7 +1488,7 @@ EXEMPT_SIDECARS = {
     'test_hsh_web',
     'test_k3_llamacpp_parts', 'test_kda_chunked', 'test_kda_subchunk',
     'test_llamacpp_export', 'test_llamacpp_kimi_k3',
-    'test_llamacpp_tokenizer', 'test_lm_harness', 'test_logit_kd',
+    'test_llamacpp_tokenizer', 'test_lm_harness',
     'test_longctx_harness',
     'test_midtrain',
     'test_mimo_hybrid', 'test_mla_expanded_training',
@@ -4017,6 +4028,32 @@ def test_lm_decision_head_suite():
     _pass("test_lm_decision_head_suite",
           "v5.41 LM DecisionHead: all 5 sidecar tests under the daily "
           "gate")
+
+
+def test_logit_kd_suite():
+    """T125 LB4 cross-tokenizer logit KD under the daily gate: all ten
+    sidecar tests as-is. Folded 2026-12-02 together with the memmap
+    hygiene fix it needed: TokenShard/KDShard now close() their
+    memmaps (context manager included), KDShard.__init__ releases them
+    on the refusal path, and the two shard tests close their handles
+    before the TemporaryDirectory teardown — open memmaps lock files
+    on Windows (WinError 32). Measured cold cost ~5 s plus one torch
+    import — no fixture, no network, no GPU. Honest gap: in a Python
+    without ``tokenizers`` (e.g. this repo's minimal CI image)
+    test_build_script loud-SKIPs itself, as documented in the sidecar.
+    """
+    from helioslm_v5.tests import test_logit_kd as m
+    expected = {"test_build_script", "test_doc_targets",
+                "test_kd_shard_rows", "test_pretrain_kd",
+                "test_projection", "test_sparse_kd_loss",
+                "test_student_boundaries", "test_teacher_pieces",
+                "test_teacher_side", "test_writer"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_logit_kd_suite",
+          "T125 logit KD: all 10 sidecar tests under the daily gate "
+          "(memmap close() fix included)")
 
 
 def test_sidecar_coverage_guard():

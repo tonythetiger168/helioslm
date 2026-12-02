@@ -545,6 +545,10 @@ TESTS = [
     case_upstream_suites.test_mopd_suite,
     case_upstream_suites.test_ple_suite,
     case_upstream_suites.test_lm_decision_head_suite,
+    # limitations round (2026-12-02): T125 LB4 cross-tokenizer logit
+    # KD, folded with the TokenShard/KDShard memmap close() fix it
+    # needed on Windows (~5 s cold + one torch import).
+    case_upstream_suites.test_logit_kd_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
