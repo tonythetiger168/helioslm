@@ -260,6 +260,46 @@ def test_heldout_all_with_generated_tasks():
     print("PASS test_heldout_all_with_generated_tasks")
 
 
+def test_term_bench_gen_v2_multistep():
+    from helioslm_v5.eval import term_bench_gen
+    tasks, rep = term_bench_gen.generate(68, seed=11, check=True, version=2)
+    assert len(tasks) == 68 and rep["rejected_check"] == 0, rep
+    v1, _ = term_bench_gen.generate(68, seed=11, check=False)
+    # v2 draws names from a large space, so instructions differ from v1
+    assert any(t["instruction"] != o["instruction"] for t, o in zip(tasks, v1))
+    # look -> act -> check: every task has >= 3 steps
+    assert all(len(t["solution"]) >= 3 for t in tasks)
+    rec = [t for t in tasks if t.get("allow_fail")]
+    assert rec, "expected some error-recovery trajectories"
+    rows = gen.gen_term_bench(tasks=tasks)
+    by_task = {}
+    for r in rows:
+        tid = "/".join(r["record"]["id"].split("/")[1:-1])
+        by_task.setdefault(tid, []).append(r)
+    for t in tasks:
+        rs = by_task[t["id"]]
+        allow = set(t.get("allow_fail", ()))
+        # one row per non-failing step + DONE; the deliberate mistake is in
+        # the history of later prompts but is never a training target
+        assert len(rs) == len(t["solution"]) - len(allow) + 1
+        for i in allow:
+            bad = t["solution"][i]
+            for r in rs:
+                assert r["record"]["content"] != f"```bash\n{bad}\n```"
+        if allow:
+            assert "No such file" in rs[0]["record"]["messages"][0]["content"]
+        for r in rs:
+            kind, _ = term_bench.parse_reply(r["record"]["content"])
+            assert kind in ("cmd", "done")
+    # rows at step >= 2 carry real command output in the prompt
+    assert sum("Commands so far:" in r["record"]["messages"][0]["content"]
+               for r in rows) > len(tasks)
+    # version 1 is unchanged by the v2 code path
+    again, _ = term_bench_gen.generate(68, seed=11, check=False)
+    assert [t["solution"] for t in again] == [t["solution"] for t in v1]
+    print("PASS test_term_bench_gen_v2_multistep")
+
+
 def test_manifest_matches_written_bytes():
     rows, _ = gen.build_dataset(n_variants=2, n_recovery=4, n_generated=2)
     with tempfile.TemporaryDirectory() as td:
@@ -293,6 +333,7 @@ def test_harness_sft_data_suite():
     test_heldout_split_excludes_eval_tasks()
     test_term_bench_gen_tasks_unique_and_verified()
     test_heldout_all_with_generated_tasks()
+    test_term_bench_gen_v2_multistep()
     test_manifest_matches_written_bytes()
     _pass("test_harness_sft_data_suite",
           "Harness-protocol SFT dataset (T0): five tracks machine-generated "
@@ -309,7 +350,7 @@ def test_harness_sft_data_suite():
           "heldout=True keeps 10 term_bench tasks and the scripted "
           "long-horizon scenarios out of every training row; generated "
           "term_bench tasks are unique, never equal an evaluation task and "
-          "their scripted solutions reproduce the golden final state")
+          "their scripted solutions reproduce the golden final state; v2 trajectories look, act and check over several steps, and a deliberate failing step is history only, never a target")
 
 
 if __name__ == "__main__":
