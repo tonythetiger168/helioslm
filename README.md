@@ -572,11 +572,11 @@ As of 2026-10-31:
 
 The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md).
 
+- **v5.285** — five more sidecar suites folded into the daily gate (T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer embeddings, v5.41 LM DecisionHead; 145 folded / 68 exempt, TESTS 261); CHANGELOG records the 2026-12-01 T109/T116 fold (TESTS 254→256) that landed without an entry
+- **v5.284** — harness SFT: procedural term_bench training tasks (#328): 17 verified task families, `heldout="all"` builds replay generated tasks instead of eval tasks; default manifests unchanged
 - **v5.283** — four more harness-plugin sidecar suites folded into the daily gate (T50 agent plugins, T51 extended plugins, T165 spatial plugin, T105 light MTP head; 138 folded / 75 exempt, TESTS 254); CHANGELOG records the 2026-11-30 T58/T49 fold (TESTS 248→250) that landed without an entry
 - **v5.282** — harness SFT held-out split for clean T2 scoring (#327): every 5th term_bench task plus the five scripted long_horizon scenarios kept out of all training rows
 - **v5.281** — four more harness-plugin sidecar suites folded into the daily gate (T47 math augmentation, T53 office plugins, T62 DNA analysis, T64 crypto/cloud plugins; 132 folded / 81 exempt, TESTS 248)
-- **v5.280** — four more harness-plugin sidecar suites folded into the daily gate (T51 common batch 1, T55 video/audio, T60 robot/SLAM/vision, T63 science plugins; 128 folded / 85 exempt, TESTS 244); CHANGELOG records the 2026-11-28 T48/T59 fold (TESTS 238→240) that landed without an entry
-- **v5.279** — web UI: fix v2 local checkpoint loading (correct config import, repo-root sys.path, strict=True with error reporting); v1 UI loopback-only with shared Host/Origin checks (#324)
 
 ## License
 

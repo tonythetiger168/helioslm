@@ -537,6 +537,14 @@ TESTS = [
     # fixtures, no network).
     case_upstream_suites.test_kv_share_suite,
     case_upstream_suites.test_quantile_balancing_suite,
+    # daily-maintenance round (2026-12-02): five more sidecars folded —
+    # T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer
+    # embeddings, v5.41 LM DecisionHead (~4.7 s cold combined).
+    case_upstream_suites.test_nope_temperature_suite,
+    case_upstream_suites.test_global_prope_kv_suite,
+    case_upstream_suites.test_mopd_suite,
+    case_upstream_suites.test_ple_suite,
+    case_upstream_suites.test_lm_decision_head_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

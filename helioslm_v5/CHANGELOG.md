@@ -1,5 +1,37 @@
 # HeliosLM v5 Changelog
 
+## v5.285 (2026-12-02) - five more sidecar folds (T107/T108/T115/T128/DecisionHead)
+
+Daily-maintenance release. TESTS 256 -> 261; sidecar backlog 73 -> 68.
+
+Bookkeeping note: the 2026-12-01 limitations round (42298006, T109
+KV-sharing + T116 quantile-balancing folds plus the hsh_presets
+tempdir-teardown hardening, TESTS 254 -> 256) landed without a CHANGELOG
+entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-12-02, ~4.7 s
+combined):
+
+- test_nope_temperature (T107 Llama-4 NoPE attention temperature:
+  formula oracle, short-context bit-identity, active scaling paths).
+- test_global_prope_kv (T108 Gemma-4 p-RoPE + K=V on global attention
+  layers: defaults unchanged, K=V cache shapes, global-layers-only
+  scoping).
+- test_mopd (T115 multi-teacher on-policy distillation: reverse-KL
+  expected gradient, MOPD/TROPD/full-vocab/single-teacher probe
+  artifact, self-distillation is zero).
+- test_ple (T128 Gemma-3n/4 E2B per-layer embeddings: identity at
+  init, decode/token dependence, trains).
+- test_lm_decision_head (v5.41 LM-backed DecisionHead: gradients to
+  all heads, loud errors, NoUL learns a binary target).
+
+test_logit_kd was evaluated as a candidate and left EXEMPT: its
+checkpoint round-trip mmap (np.memmap train.bin) trips a Windows
+file-lock on tempdir teardown (WinError 32) — the same failure class
+as the hsh_presets teardown hardened on 2026-12-01; the memmap must be
+released before cleanup before it can fold.
+
 ## v5.284 (2026-12-01) - procedural term_bench training tasks
 
 Harness SFT data only; no model or runtime change.

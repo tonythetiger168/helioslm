@@ -1196,6 +1196,19 @@ def test_kv_cache_analytic_suite():
 # on CPU (kv_share ~10.8 s building real MLA modules incl. an oracle
 # attention comparison, quantile_balancing ~2.0 s) — the backlog is
 # now 73 files.
+# 2026-12-02 daily-maintenance round: test_nope_temperature (T107
+# Llama-4 NoPE attention temperature), test_global_prope_kv (T108
+# Gemma-4 p-RoPE + K=V global layers), test_mopd (T115 multi-teacher
+# on-policy distillation), test_ple (T128 Gemma-3n/4 per-layer
+# embeddings) and test_lm_decision_head (v5.41 LM-backed DecisionHead
+# oracles) moved from EXEMPT to FOLDED — all plain zero-fixture
+# functions, ~4.7 s combined cold on CPU (ple ~1.5 s, mopd ~1.3 s,
+# prope_kv ~1.0 s, nope ~0.7 s, decision_head ~0.2 s) — the backlog is
+# now 68 files. test_logit_kd was evaluated as a candidate and left
+# EXEMPT: its checkpoint round-trip mmap (np.memmap train.bin) trips a
+# Windows file-lock on tempdir teardown (WinError 32) — same failure
+# class as the hsh_presets teardown fixed on 2026-12-01; needs the
+# memmap released before cleanup before it can fold.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1433,6 +1446,15 @@ FOLDED_SIDECARS = {
     # ~11 s cold) / T116 quantile balancing MoE routing (~2 s cold)
     "test_kv_share": "test_kv_share_suite",
     "test_quantile_balancing": "test_quantile_balancing_suite",
+    # daily-maintenance round 2026-12-02 (v5.285): T107 Llama-4 NoPE
+    # temperature / T108 Gemma-4 p-RoPE + K=V global layers / T115
+    # multi-teacher on-policy distillation / T128 per-layer embeddings /
+    # v5.41 LM-backed DecisionHead (all zero-fixture plain functions)
+    "test_nope_temperature": "test_nope_temperature_suite",
+    "test_global_prope_kv": "test_global_prope_kv_suite",
+    "test_mopd": "test_mopd_suite",
+    "test_ple": "test_ple_suite",
+    "test_lm_decision_head": "test_lm_decision_head_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1446,7 +1468,7 @@ EXEMPT_SIDECARS = {
     'test_device_matrix',
     'test_distill_gen',
     'test_gguf_quant',
-    'test_global_prope_kv', 'test_gpu_batch_run',
+    'test_gpu_batch_run',
     'test_hca_rescue', 'test_hdl_bench', 'test_hdl_data', 'test_hdl_git_sources',
     'test_hdl_projects', 'test_hdl_reward', 'test_hdl_train_eval', 'test_hf_license_audit',
     'test_hsh_egress', 'test_hsh_extras', 'test_hsh_interaction',
@@ -1455,18 +1477,17 @@ EXEMPT_SIDECARS = {
     'test_hsh_web',
     'test_k3_llamacpp_parts', 'test_kda_chunked', 'test_kda_subchunk',
     'test_llamacpp_export', 'test_llamacpp_kimi_k3',
-    'test_llamacpp_tokenizer', 'test_lm_decision_head', 'test_lm_harness', 'test_logit_kd',
+    'test_llamacpp_tokenizer', 'test_lm_harness', 'test_logit_kd',
     'test_longctx_harness',
     'test_midtrain',
     'test_mimo_hybrid', 'test_mla_expanded_training',
-    'test_mopd', 'test_mtp_rollout',
-    'test_multiseed', 'test_nope_temperature',     'test_noul_continuous', 'test_nvfp4_qat_e2e',
+    'test_mtp_rollout',
+    'test_multiseed', 'test_noul_continuous', 'test_nvfp4_qat_e2e',
     # Binds 127.0.0.1 (ephemeral port); same exemption as test_hsh_web.
     'test_openai_stream_smoke',
     # v5.253: one case binds 127.0.0.1 (a llama-server stand-in); same
     # exemption as test_openai_stream_smoke. pytest still runs it in CI.
     'test_distill_local_3070',
-    'test_ple',
     'test_probe_api', 'test_prune_kd_gemma4', 'test_quant_calib', 'test_qwen_next',
     'test_repo_longctx',
     'test_rtllm_bench', 'test_selfgen_meta',
@@ -3899,6 +3920,103 @@ def test_quantile_balancing_suite():
     _pass("test_quantile_balancing_suite",
           "T116 quantile balancing: all 6 sidecar tests under the "
           "daily gate")
+
+
+# 2026-12-02 daily-maintenance round: five more sidecars folded into
+# the daily gate. All are plain zero-fixture functions, so each wrapper
+# is a straight drift-guard + call-through. Wall-clock on this machine
+# (2026-12-02, CPU, cold): ple ~1.5 s, mopd ~1.3 s, prope_kv ~1.0 s,
+# nope ~0.7 s, decision_head ~0.2 s — ~4.7 s combined.
+
+
+def test_nope_temperature_suite():
+    """T107 Llama-4 NoPE attention temperature (roadmap U3, v5.69)
+    under the daily gate: all five sidecar tests as-is. Pins the
+    Llama-4 formula itself, short-context bit-identity (temperature off
+    below the threshold), the active scaling paths, and the A/B
+    artifact."""
+    from helioslm_v5.tests import test_nope_temperature as m
+    expected = {"test_ab_artifact", "test_active_scaling_paths",
+                "test_formula_matches_llama4",
+                "test_short_context_bit_identical", "test_validation"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_nope_temperature_suite",
+          "T107 NoPE temperature: all 5 sidecar tests under the daily "
+          "gate")
+
+
+def test_global_prope_kv_suite():
+    """T108 Gemma-4 p-RoPE + K=V on global attention layers (roadmap
+    U4, v5.70) under the daily gate: all six sidecar tests as-is. Pins
+    defaults unchanged, K=V shapes and cache behaviour, global-layers-
+    only scoping, p-RoPE identity dims, and decode paths."""
+    from helioslm_v5.tests import test_global_prope_kv as m
+    expected = {"test_defaults_unchanged",
+                "test_k_eq_v_shapes_and_cache",
+                "test_only_global_layers", "test_paths_and_decode",
+                "test_prope_identity_dims", "test_validation"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_global_prope_kv_suite",
+          "T108 p-RoPE + K=V: all 6 sidecar tests under the daily gate")
+
+
+def test_mopd_suite():
+    """T115 multi-teacher on-policy distillation (roadmap B2-6, v5.76)
+    under the daily gate: all six sidecar tests as-is. Pins the reverse-
+    KL expected gradient, MOPD/TROPD/full-vocab/single-teacher probe
+    artifact, self-distillation is zero, action mask, and routing
+    validation."""
+    from helioslm_v5.tests import test_mopd as m
+    expected = {"test_action_mask",
+                "test_expected_gradient_is_reverse_kl",
+                "test_probe_artifact", "test_routing_and_validation",
+                "test_self_distillation_is_zero",
+                "test_tropd_and_baseline"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_mopd_suite",
+          "T115 MOPD: all 6 sidecar tests under the daily gate")
+
+
+def test_ple_suite():
+    """T128 per-layer embeddings (Gemma 3n / Gemma 4 E2B, LB8, v5.125)
+    under the daily gate: all five sidecar tests as-is. Pins identity
+    at init, decode and token dependence, off-and-validation, parameter
+    count, and that the path trains."""
+    from helioslm_v5.tests import test_ple as m
+    expected = {"test_count_params", "test_decode_and_token_dependence",
+                "test_identity_at_init", "test_off_and_validation",
+                "test_trains"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_ple_suite",
+          "T128 per-layer embeddings: all 5 sidecar tests under the "
+          "daily gate")
+
+
+def test_lm_decision_head_suite():
+    """v5.41 LM-backed DecisionHead oracles (Phase 1.2) under the daily
+    gate: all five sidecar tests as-is. Pins gradients flowing to all
+    three heads plus input, loud errors on bad sizes, the NoUL head
+    learning a binary target, output shapes across leading dims, and
+    probability validity."""
+    from helioslm_v5.tests import test_lm_decision_head as m
+    expected = {"test_gradients_flow_to_all_heads", "test_loud_errors",
+                "test_noul_learns_binary_target",
+                "test_output_shapes_and_leading_dims",
+                "test_probability_validity"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_lm_decision_head_suite",
+          "v5.41 LM DecisionHead: all 5 sidecar tests under the daily "
+          "gate")
 
 
 def test_sidecar_coverage_guard():

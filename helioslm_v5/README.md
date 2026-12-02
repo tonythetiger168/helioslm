@@ -1,5 +1,17 @@
-# HeliosLM v5.283 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.285 - DeepSeek/K3-Style Architecture
 
+v5.285 (2026-12-02): five more sidecars folded into the mandated daily
+gate (test_nope_temperature/T107, test_global_prope_kv/T108,
+test_mopd/T115, test_ple/T128, test_lm_decision_head/v5.41; 145 folded /
+68 exempt, TESTS 261, ~4.7 s cold combined on CPU). test_logit_kd was
+evaluated and stays EXEMPT (np.memmap train.bin trips a Windows
+file-lock on tempdir teardown — same class as the hsh_presets fix). The
+entry also records the 2026-12-01 T109/T116 fold (TESTS 254 -> 256)
+that landed without a CHANGELOG entry.
+v5.284 (2026-12-01): procedural term_bench training tasks (#328) — 17
+verified task families with randomized names/data/phrasing;
+build_dataset(heldout="all", n_term_gen=N) holds out all 50 eval tasks
+and replays N generated tasks instead. Default manifests unchanged.
 v5.283 (2026-12-01): four more harness-plugin sidecars folded into the
 mandated daily gate (test_v18_agent_plugins/T50, test_v19_extended/T51,
 test_v123_spatial/T165, test_mtp_light/T105; 138 folded / 75 exempt,
