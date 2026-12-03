@@ -26,7 +26,7 @@ Open LLM architecture techniques (latent attention, mixture-of-experts, linear a
 
 **HeliosLM V5** is the official release of this code line (`helioslm_v5`, v5.0 to v5.287): source archive, Python wheel and SHA-256 checksums on the [GitHub Releases page](https://github.com/tonythetiger168/helioslm/releases), built with `python scripts/build_release.py` and signed with the post-quantum ML-DSA-65 signature (FIPS 204; 後量子簽章, verify steps in the release notes). Release notes, the models that ship with it, and the history of the earlier V1–V4 prototypes are in **[docs/RELEASES.md](docs/RELEASES.md)**. 正式發行內容、可下載模型清單與 V1–V4 沿革見該文件。
 
-**Model demo** — the L24 package (HeliosLM TW 26B-A4B, GGUF Q4_K, based on Google Gemma 4) answering in Traditional Chinese through `llama-server` and `python examples/chat_stream.py "<question>"` (the answer text and timing are the recorded stream):
+**Model demo** — the L24 package (HeliosLM TW 26B-A4B, GGUF Q4_K, based on Google Gemma 4) answering in Traditional Chinese on an RTX 3090 through `llama-server` and `python examples/chat_stream.py "<question>"` (the answer text and timing are the recorded stream):
 
 ![HeliosLM model demo](https://github.com/tonythetiger168/helioslm/raw/main/docs/demo.gif)
 
