@@ -94,6 +94,11 @@ def test_sandbox_limits():
         assert tb.run_command("sleep 5", root, timeout=1)[0] == 124
         code, out = tb.run_command("yes | head -c 5000", root)
         assert len(out) < 2200 and "truncated" in out
+        # binary output (gzip magic 1f 8b) must not crash the run
+        # (2026-12-03: a tuned model ran `cat archive.tar.gz`)
+        code, out = tb.run_command("printf 'a\\037\\213\\377b'", root)
+        assert code == 0 and out.startswith("a") and out.endswith("b") \
+            and "\ufffd" in out, repr(out)
         if os.name == "posix":
             code, _ = tb.run_command(
                 "head -c 20000000 /dev/zero > big.bin", root)
