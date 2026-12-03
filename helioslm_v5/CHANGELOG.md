@@ -7,6 +7,8 @@ UTF-8, so a model that ran `cat` on a binary file (here an archive in
 term/09) raised `UnicodeDecodeError` and aborted the whole Agentic Index
 run. Output is now decoded with `errors="replace"` (bad bytes become
 U+FFFD); scoring and every other output are unchanged.
+The std_bench reference artifact is regenerated: only its recorded
+term_bench.py input hash changes, every gate is identical.
 `test_term_bench.test_sandbox_limits` checks a gzip-magic byte string.
 
 ## v5.287 (2026-12-03) - HeliosLM V5 official release package
