@@ -1,5 +1,27 @@
 # HeliosLM v5 Changelog
 
+## v5.287 (2026-12-03) - HeliosLM V5 official release package
+
+Release tooling and docs; no model or runtime change.
+
+- `scripts/build_release.py --out dist/release` builds the release files
+  with setuptools' PEP 517 backend (needs setuptools>=77, checked):
+  `helioslm-<version>.tar.gz`, `helioslm-<version>-py3-none-any.whl`,
+  `RELEASE_NOTES.md` (the `## V<major>` section of `docs/RELEASES.md`)
+  and `SHA256SUMS.txt`. Release tags are `release-v<version>`; the plain
+  `v1.x` tags stay with the legacy plugin harness.
+- `docs/RELEASES.md`: V5 release notes (contents, install, the preview
+  models that ship with it) and the V1–V4 prototype history from the
+  2026-09-12 root snapshot (removed in `8fbb9346`, not supported).
+- README: "Current release" section linking both; `docs/demo.gif` (was a
+  v5.27 capture) replaced by a model demo, new `docs/harness_demo.gif`.
+- hsh web `--demo` model: its hint now points at `--openai-base` instead
+  of one provider's key variable.
+- Measured on CPU: sdist 457 files / wheel 430 files, no checkpoints,
+  PDFs or data files inside.
+- Tests: `test_build_release.py` (version source, notes section,
+  checksum lines).
+
 ## v5.286 (2026-12-02) - multi-step term_bench training trajectories (generator v2)
 
 Harness SFT data only; no model or runtime change.
