@@ -9,3 +9,6 @@
 # tests unless cocotb imports; installing it here would change the
 # suite's skip count.
 tokenizers==0.22.1
+# v5.287: ML-DSA-65 release signatures (scripts/release_sign.py); the
+# signing tests skip without it.
+cryptography==51.0.0

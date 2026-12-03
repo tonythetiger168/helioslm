@@ -10,10 +10,15 @@ older plain `v1.0`–`v1.40` tags mark the legacy plugin harness
 Build the release files from a checkout:
 
 ```bash
-python scripts/build_release.py --out dist/release
+python scripts/build_release.py --out dist/release --sign-key <private key PEM>
 # -> helioslm-<version>.tar.gz, helioslm-<version>-py3-none-any.whl,
-#    RELEASE_NOTES.md, SHA256SUMS.txt
+#    RELEASE_NOTES.md, SHA256SUMS.txt, SHA256SUMS.txt.mldsa65.sig
 ```
+
+Release files are signed with **ML-DSA-65** (FIPS 204), a post-quantum
+signature 後量子簽章. The signature covers `SHA256SUMS.txt`, which lists the
+SHA-256 of every other file. The public key is
+[docs/release-signing/helioslm-release-mldsa65.pub.pem](release-signing/helioslm-release-mldsa65.pub.pem).
 
 Note: "V1–V5" on this page are **code releases**. They are not the
 proposed model generations v1.0 (0.5B) to v6.0 in the README's product
@@ -36,6 +41,16 @@ imports with the standard library alone.
 | Agent harness (hsh) | tool loop with append-only session log, presets, skills, MCP, web UI (`python -m helioslm_v5.hsh.web --open`) |
 | Decision layer | calibrated confidence for acting models: DecisionHead, TrustGate, deterministic grounding |
 | HDL track | Verilog / SystemVerilog / UVM benchmark harness, data tools and training recipes |
+
+**Verify the download (post-quantum signature) · 驗證下載檔**
+
+```bash
+pip install "cryptography>=48"        # ML-DSA support
+python scripts/release_sign.py verify \
+    --pub docs/release-signing/helioslm-release-mldsa65.pub.pem \
+    SHA256SUMS.txt SHA256SUMS.txt.mldsa65.sig   # -> OK: ML-DSA-65 signature valid
+sha256sum -c SHA256SUMS.txt           # macOS: shasum -a 256 -c SHA256SUMS.txt
+```
 
 **Install**
 

@@ -8,13 +8,16 @@ Writes into ``--out`` (default ``dist/release``):
 - ``RELEASE_NOTES.md``: the current major line's section of
   ``docs/RELEASES.md`` with the version filled in
 - ``SHA256SUMS.txt``: one ``<sha256>  <file>`` line per file above
+- ``SHA256SUMS.txt.mldsa65.sig``: with ``--sign-key``, a post-quantum
+  ML-DSA-65 signature of the checksum list (``scripts/release_sign.py``)
 
 Uses setuptools' PEP 517 backend in this interpreter, so no extra build
 tool is installed. The GitHub Release is made by hand from these files;
 the tag is ``release-v<version>`` (plain ``v1.x`` tags belong to the old
 plugin harness).
 
-    python scripts/build_release.py --out dist/release
+    python scripts/build_release.py --out dist/release \
+        --sign-key ~/helioslm-release-key/helioslm-release-mldsa65.key.pem
 """
 
 from __future__ import annotations
@@ -61,7 +64,7 @@ def sha256sums(paths: list[Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(out: Path, repo: Path = REPO) -> list[Path]:
+def build(out: Path, repo: Path = REPO, sign_key: Path | None = None) -> list[Path]:
     import setuptools
     from setuptools import build_meta
 
@@ -93,15 +96,23 @@ def build(out: Path, repo: Path = REPO) -> list[Path]:
         (repo / "docs" / "RELEASES.md").read_text(encoding="utf-8"),
         version), encoding="utf-8")
     files.append(notes)
-    (out / "SHA256SUMS.txt").write_text(sha256sums(files), encoding="utf-8")
-    return files + [out / "SHA256SUMS.txt"]
+    sums = out / "SHA256SUMS.txt"
+    sums.write_text(sha256sums(files), encoding="utf-8")
+    files.append(sums)
+    if sign_key is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import release_sign
+        files.append(release_sign.sign(sign_key, sums))
+    return files
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=REPO / "dist" / "release")
+    ap.add_argument("--sign-key", type=Path, default=None,
+                    help="ML-DSA-65 private key PEM; signs SHA256SUMS.txt")
     args = ap.parse_args(argv)
-    for p in build(args.out):
+    for p in build(args.out, sign_key=args.sign_key):
         print(p)
     return 0
 

@@ -24,9 +24,9 @@ Open LLM architecture techniques (latent attention, mixture-of-experts, linear a
 
 ## Current release · 正式版：HeliosLM V5 (v5.287)
 
-**HeliosLM V5** is the official release of this code line (`helioslm_v5`, v5.0 to v5.287): source archive, Python wheel and SHA-256 checksums on the [GitHub Releases page](https://github.com/tonythetiger168/helioslm/releases), built with `python scripts/build_release.py`. Release notes, the models that ship with it, and the history of the earlier V1–V4 prototypes are in **[docs/RELEASES.md](docs/RELEASES.md)**. 正式發行內容、可下載模型清單與 V1–V4 沿革見該文件。
+**HeliosLM V5** is the official release of this code line (`helioslm_v5`, v5.0 to v5.287): source archive, Python wheel and SHA-256 checksums on the [GitHub Releases page](https://github.com/tonythetiger168/helioslm/releases), built with `python scripts/build_release.py` and signed with the post-quantum ML-DSA-65 signature (FIPS 204; 後量子簽章, verify steps in the release notes). Release notes, the models that ship with it, and the history of the earlier V1–V4 prototypes are in **[docs/RELEASES.md](docs/RELEASES.md)**. 正式發行內容、可下載模型清單與 V1–V4 沿革見該文件。
 
-**Model demo** — the L24 package (HeliosLM TW 26B-A4B, GGUF Q4_K, based on Google Gemma 4) answering in Traditional Chinese with `llama-server`, recorded as it ran:
+**Model demo** — the L24 package (HeliosLM TW 26B-A4B, GGUF Q4_K, based on Google Gemma 4) answering in Traditional Chinese through `llama-server` and `python examples/chat_stream.py "<question>"` (the answer text and timing are the recorded stream):
 
 ![HeliosLM model demo](https://github.com/tonythetiger168/helioslm/raw/main/docs/demo.gif)
 
@@ -584,7 +584,7 @@ As of 2026-10-31:
 
 The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md), and the official releases and the V1–V4 prototypes are in [docs/RELEASES.md](docs/RELEASES.md).
 
-- **v5.287** — HeliosLM V5 official release: `scripts/build_release.py` (sdist, wheel, release notes, SHA-256), [docs/RELEASES.md](docs/RELEASES.md) with V1–V4 history, new model and harness demo GIFs
+- **v5.287** — HeliosLM V5 official release: `scripts/build_release.py` (sdist, wheel, release notes, SHA-256, ML-DSA-65 post-quantum signature via `scripts/release_sign.py`), [docs/RELEASES.md](docs/RELEASES.md) with V1–V4 history, new model and harness demo GIFs
 - **v5.285** — five more sidecar suites folded into the daily gate (T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer embeddings, v5.41 LM DecisionHead; 145 folded / 68 exempt, TESTS 261); CHANGELOG records the 2026-12-01 T109/T116 fold (TESTS 254→256) that landed without an entry
 - **v5.284** — harness SFT: procedural term_bench training tasks (#328): 17 verified task families, `heldout="all"` builds replay generated tasks instead of eval tasks; default manifests unchanged
 - **v5.283** — four more harness-plugin sidecar suites folded into the daily gate (T50 agent plugins, T51 extended plugins, T165 spatial plugin, T105 light MTP head; 138 folded / 75 exempt, TESTS 254); CHANGELOG records the 2026-11-30 T58/T49 fold (TESTS 248→250) that landed without an entry
