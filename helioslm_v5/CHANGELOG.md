@@ -1,5 +1,37 @@
 # HeliosLM v5 Changelog
 
+## v5.289 (2026-12-03) - harness SFT: generated Python bug-fix trajectories (swe_gen)
+
+New `helioslm_v5/eval/swe_gen.py` builds small Python repositories with
+one bug each (10 families: inclusive ranges, `>` vs `>=`, case-insensitive
+lookup, stripping and dropping empty items, empty-list mean, clamping,
+float percentage, upper-case vowels, `n == 0` slices, upper-case
+initials), worded like the `swe_bench` tasks but never equal to any of
+its 20 evaluation tasks. Each scripted trajectory reads the code, runs
+the visible test, rewrites the whole file with a quoted heredoc
+(`cat > mod.py <<'EOF'`), re-runs the test, tries the issue's example
+with `python3 -c`, then says DONE. Every task is checked in a sandbox:
+the buggy repo fails the hidden test and the fixed one passes the
+visible and hidden tests. In half the tasks the visible test already
+reproduces the issue, so its first run fails; that step is marked
+`allow_fail` (history only, never a training target).
+Buggy and fixed files always differ in size so a cached `.pyc` cannot
+hide the rewrite.
+`build_dataset(n_swe_gen=N)` adds these as `term_bench` protocol rows;
+the default `n_swe_gen=0` leaves the existing byte stream unchanged.
+Test: `case_harness_sft_data.test_swe_gen_rewrite_trajectories`.
+
+## v5.288 (2026-12-03) - term_bench: binary command output no longer crashes a run
+
+`term_bench.run_command` decoded the sandbox's stdout/stderr as strict
+UTF-8, so a model that ran `cat` on a binary file (here an archive in
+term/09) raised `UnicodeDecodeError` and aborted the whole Agentic Index
+run. Output is now decoded with `errors="replace"` (bad bytes become
+U+FFFD); scoring and every other output are unchanged.
+The std_bench reference artifact is regenerated: only its recorded
+term_bench.py input hash changes, every gate is identical.
+`test_term_bench.test_sandbox_limits` checks a gzip-magic byte string.
+
 ## v5.287 (2026-12-03) - HeliosLM V5 official release package
 
 Release tooling and docs; no model or runtime change.

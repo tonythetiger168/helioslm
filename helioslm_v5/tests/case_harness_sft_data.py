@@ -300,6 +300,40 @@ def test_term_bench_gen_v2_multistep():
     print("PASS test_term_bench_gen_v2_multistep")
 
 
+def test_swe_gen_rewrite_trajectories():
+    import random
+    from helioslm_v5.eval import swe_bench, swe_gen
+    # a same-size rewrite could be masked by a stale .pyc: sizes must differ
+    for name, fam in swe_gen.FAMILIES.items():
+        for k in range(5):
+            spec = fam(random.Random(k))
+            assert len(spec["buggy"]) != len(spec["fixed"]), name
+    tasks, rep = swe_gen.generate(30, seed=5)
+    assert len(tasks) == 30 and rep["rejected_check"] == 0, rep
+    eval_ins = {t["instruction"] for t in swe_bench.load_tasks()}
+    assert not eval_ins & {t["instruction"] for t in tasks}
+    assert len({t["instruction"] for t in tasks}) == 30
+    assert any(t.get("allow_fail") for t in tasks)
+    assert any(not t.get("allow_fail") for t in tasks)
+    for t in tasks:
+        sol = t["solution"]
+        edit = [i for i, c in enumerate(sol) if c.startswith("cat > ")]
+        assert len(edit) == 1, sol           # one whole-file heredoc rewrite
+        assert not any(c.startswith("sed ") for c in sol)
+        tests = [i for i, c in enumerate(sol) if c.startswith("python3 tests/")]
+        assert tests and tests[0] < edit[0] < tests[-1]   # test, edit, test
+        assert all(i < edit[0] for i in t.get("allow_fail", ()))
+        assert "do not edit the tests" in t["instruction"]
+    rows = gen.gen_term_bench(tasks=tasks)    # replays and verifies again
+    done = [r for r in rows if r["record"]["id"].endswith("/done")]
+    assert len(done) == 30
+    # the DONE row comes only after the re-run test output is in the prompt
+    assert all("ok" in r["record"]["messages"][0]["content"] for r in done)
+    a, _ = swe_gen.generate(30, seed=5)
+    assert [t["solution"] for t in a] == [t["solution"] for t in tasks]
+    print("PASS test_swe_gen_rewrite_trajectories")
+
+
 def test_manifest_matches_written_bytes():
     rows, _ = gen.build_dataset(n_variants=2, n_recovery=4, n_generated=2)
     with tempfile.TemporaryDirectory() as td:
@@ -334,6 +368,7 @@ def test_harness_sft_data_suite():
     test_term_bench_gen_tasks_unique_and_verified()
     test_heldout_all_with_generated_tasks()
     test_term_bench_gen_v2_multistep()
+    test_swe_gen_rewrite_trajectories()
     test_manifest_matches_written_bytes()
     _pass("test_harness_sft_data_suite",
           "Harness-protocol SFT dataset (T0): five tracks machine-generated "
@@ -350,7 +385,7 @@ def test_harness_sft_data_suite():
           "heldout=True keeps 10 term_bench tasks and the scripted "
           "long-horizon scenarios out of every training row; generated "
           "term_bench tasks are unique, never equal an evaluation task and "
-          "their scripted solutions reproduce the golden final state; v2 trajectories look, act and check over several steps, and a deliberate failing step is history only, never a target")
+          "their scripted solutions reproduce the golden final state; v2 trajectories look, act and check over several steps, and a deliberate failing step is history only, never a target; generated SWE-style bug-fix tasks (never an evaluation task) run the test, rewrite the whole file with a heredoc and re-run the test before DONE")
 
 
 if __name__ == "__main__":
