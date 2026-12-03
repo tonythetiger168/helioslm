@@ -12,7 +12,8 @@ Writes into ``--out`` (default ``dist/release``):
   ML-DSA-65 signature of the checksum list (``scripts/release_sign.py``)
 
 Uses setuptools' PEP 517 backend in this interpreter, so no extra build
-tool is installed. The GitHub Release is made by hand from these files;
+tool is installed. Run from a disposable checkout without concurrent builds.
+The GitHub Release is made by hand from these files;
 the tag is ``release-v<version>`` (plain ``v1.x`` tags belong to the old
 plugin harness).
 
@@ -74,6 +75,24 @@ def build(out: Path, repo: Path = REPO, sign_key: Path | None = None) -> list[Pa
                          "pip install 'setuptools>=77'")
 
     version = current_version(repo)
+    # Refuse an already populated build tree before setuptools or cleanup
+    # can touch it. Release builds are intended for a disposable checkout.
+    build_dir = repo / "build"
+    target = out.resolve()
+    clean_root = repo.resolve()
+    if target == build_dir.resolve() or (
+        target.is_relative_to(clean_root)
+        and target != clean_root
+        and (target.relative_to(clean_root).parts[0] == "build"
+             or target.relative_to(clean_root).parts[0].endswith(".egg-info"))
+    ):
+        raise SystemExit("Release output must not be inside setuptools scratch directories")
+    existing = list(repo.glob("*.egg-info"))
+    if build_dir.exists() or build_dir.is_symlink():
+        existing.append(build_dir)
+    if existing:
+        names = ", ".join(sorted(p.name for p in existing))
+        raise SystemExit(f"Release build needs a clean checkout; existing {names} left untouched")
     out.mkdir(parents=True, exist_ok=True)
     cwd = os.getcwd()
     with tempfile.TemporaryDirectory() as tmp:
