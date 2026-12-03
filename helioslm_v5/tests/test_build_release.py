@@ -111,3 +111,47 @@ def test_published_release_public_key_is_mldsa65():
     assert isinstance(ser.load_pem_public_key(pem.read_bytes()),
                       mldsa.MLDSA65PublicKey)
     assert m.KEY_NAME in pem.name
+
+def test_build_keeps_existing_local_build_products(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, "setuptools", SimpleNamespace(
+        __version__="84.0",
+        build_meta=SimpleNamespace(
+            build_sdist=lambda _: pytest.fail("backend called on dirty checkout"),
+            build_wheel=lambda _: pytest.fail("backend called on dirty checkout"),
+        ),
+    ))
+    repo = tmp_path / "repo"
+    (repo / "helioslm_v5").mkdir(parents=True)
+    (repo / "helioslm_v5" / "version.py").write_text('__version__ = "5.287"\n')
+    for name in ("build", "unrelated.egg-info"):
+        target = repo / name
+        target.mkdir()
+        (target / "keep").write_bytes(b"existing local output")
+
+    out = tmp_path / "release"
+    with pytest.raises(SystemExit, match="left untouched"):
+        _mod().build(out, repo)
+    assert not out.exists()
+    for name in ("build", "unrelated.egg-info"):
+        assert (repo / name / "keep").read_bytes() == b"existing local output"
+
+def test_build_rejects_release_output_inside_cleanup_tree(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, "setuptools", SimpleNamespace(
+        __version__="84.0",
+        build_meta=SimpleNamespace(
+            build_sdist=lambda _: pytest.fail("backend called for unsafe output"),
+            build_wheel=lambda _: pytest.fail("backend called for unsafe output"),
+        ),
+    ))
+    (tmp_path / "helioslm_v5").mkdir()
+    (tmp_path / "helioslm_v5" / "version.py").write_text('__version__ = "5.287"\n')
+    for output in ("build/release", "anything.egg-info/release"):
+        with pytest.raises(SystemExit, match="scratch directories"):
+            _mod().build(tmp_path / output, tmp_path)
+    assert len(list(tmp_path.iterdir())) == 1
