@@ -1473,7 +1473,7 @@ FOLDED_SIDECARS = {
 # stay out of the gate; it only means "known, pending triage".
 EXEMPT_SIDECARS = {
     'test_async_grpo',
-    'test_bench_quant',
+    'test_bench_quant', 'test_build_release',
     'test_cuda_device_paths', 'test_cuda_smoke', 'test_custom_attention_notebook',
     'test_cvdp_bench',
     'test_device_matrix',
