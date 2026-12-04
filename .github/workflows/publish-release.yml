@@ -47,4 +47,4 @@ jobs:
             --title "HeliosLM V${VERSION%%.*} (v$VERSION)" \
             --notes-file "$D/RELEASE_NOTES.md" \
             "$D"/helioslm-*.whl "$D"/helioslm-*.tar.gz \
-            "$D/SHA256SUMS.txt" "$D/SHA256SUMS.txt.mldsa65.sig"
+            "$D/RELEASE_NOTES.md" "$D/SHA256SUMS.txt" "$D/SHA256SUMS.txt.mldsa65.sig"
