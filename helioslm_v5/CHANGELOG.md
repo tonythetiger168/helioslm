@@ -1,5 +1,21 @@
 # HeliosLM v5 Changelog
 
+## v5.290 (2026-12-04) - one-click "Publish release" workflow (release-v5.287)
+
+Release tooling only; no model or runtime change.
+
+- `.github/workflows/publish-release.yml` (manual, `workflow_dispatch`,
+  input `version`): verifies `release/v<version>/SHA256SUMS.txt` against
+  its ML-DSA-65 signature and the published public key, checks every
+  SHA-256, then runs `gh release create release-v<version>` at the commit
+  in `release/v<version>/COMMIT` with `RELEASE_NOTES.md` as the notes and
+  the wheel, sdist, `SHA256SUMS.txt` and the `.mldsa65.sig` as assets.
+  It refuses to publish if any check fails.
+- `release/v5.287/`: the signed files built from `4e791ca` (the v5.287
+  merge) with `scripts/build_release.py --sign-key`. No private key.
+- Tests: `test_build_release.test_committed_release_files_verify`
+  (signature, every checksum, a full commit SHA, no key file).
+
 ## v5.289 (2026-12-03) - harness SFT: generated Python bug-fix trajectories (swe_gen)
 
 New `helioslm_v5/eval/swe_gen.py` builds small Python repositories with
