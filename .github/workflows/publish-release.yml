@@ -1,0 +1,50 @@
+# v5.290: publish a signed release from the files committed under
+# release/v<version>/ (built by scripts/build_release.py and signed with
+# ML-DSA-65). Run it from the Actions tab: "Publish release" -> Run workflow.
+# The job refuses to publish unless the signature and every checksum verify.
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version folder under release/ (e.g. 5.287)"
+        required: true
+        default: "5.287"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check version input
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "bad version: $VERSION"; exit 1; }
+          test -d "release/v$VERSION"
+      - name: Verify ML-DSA-65 signature and SHA-256 checksums
+        run: |
+          pip install "cryptography==51.0.0"
+          D="release/v$VERSION"
+          python scripts/release_sign.py verify \
+            --pub docs/release-signing/helioslm-release-mldsa65.pub.pem \
+            "$D/SHA256SUMS.txt" "$D/SHA256SUMS.txt.mldsa65.sig"
+          (cd "$D" && sha256sum -c SHA256SUMS.txt)
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D="release/v$VERSION"
+          gh release create "release-v$VERSION" \
+            --target "$(cat "$D/COMMIT")" \
+            --title "HeliosLM V${VERSION%%.*} (v$VERSION)" \
+            --notes-file "$D/RELEASE_NOTES.md" \
+            "$D"/helioslm-*.whl "$D"/helioslm-*.tar.gz \
+            "$D/SHA256SUMS.txt" "$D/SHA256SUMS.txt.mldsa65.sig"

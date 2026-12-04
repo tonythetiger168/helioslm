@@ -111,3 +111,23 @@ def test_published_release_public_key_is_mldsa65():
     assert isinstance(ser.load_pem_public_key(pem.read_bytes()),
                       mldsa.MLDSA65PublicKey)
     assert m.KEY_NAME in pem.name
+
+
+def test_committed_release_files_verify():
+    """v5.290: every release/v<version>/ folder that the Publish release
+    workflow can publish verifies against the published public key and
+    its own SHA256SUMS, and names a full commit SHA to tag."""
+    import re
+    m = _signer()
+    pub = REPO / "docs" / "release-signing" / "helioslm-release-mldsa65.pub.pem"
+    dirs = sorted((REPO / "release").glob("v*"))
+    assert dirs, "no release/v<version>/ folder"
+    for d in dirs:
+        sums = d / "SHA256SUMS.txt"
+        assert m.verify(pub, sums, d / "SHA256SUMS.txt.mldsa65.sig"), d
+        for line in sums.read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            data = (d / name).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == digest, name
+        assert re.fullmatch(r"[0-9a-f]{40}", (d / "COMMIT").read_text().strip())
+        assert not list(d.glob("*.key*")), "private key must never be committed"
