@@ -549,6 +549,7 @@ TESTS = [
     # KD, folded with the TokenShard/KDShard memmap close() fix it
     # needed on Windows (~5 s cold + one torch import).
     case_upstream_suites.test_logit_kd_suite,
+    case_upstream_suites.test_director_plan_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
