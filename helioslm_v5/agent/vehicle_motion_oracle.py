@@ -7,11 +7,12 @@ import math
 import re
 
 
-def evaluate_vehicle_direction(shot, observation):
+def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):
     """Compare measured world displacement with heading and declared gear.
 
     Only calibrated, straight-segment observations are supported. Missing or
     ambiguous evidence abstains; matching direction is not a full QA verdict.
+    The expected actor ID must come from the host, not the observation.
     """
     def result(status, reason):
         return {"rule": "vehicle_motion", "check": "signed_ground_direction",
@@ -31,6 +32,11 @@ def evaluate_vehicle_direction(shot, observation):
             or not 0 <= shot["start_ms"] < shot["end_ms"]
             or not isinstance(shot.get("rules"), list) or "vehicle_motion" not in shot["rules"]):
         return result("unknown", "invalid_shot")
+    actors = shot.get("actor_ids")
+    if (not isinstance(expected_actor_id, str) or not expected_actor_id.strip()
+            or not isinstance(actors, list) or expected_actor_id not in actors
+            or observation.get("actor_id") != expected_actor_id):
+        return result("unknown", "actor_binding")
     for key in ("shot_id", "scene_id", "asset_sha256", "start_ms", "end_ms"):
         if type(observation.get(key)) is not type(shot[key]) or observation[key] != shot[key]:
             return result("unknown", "observation_binding")

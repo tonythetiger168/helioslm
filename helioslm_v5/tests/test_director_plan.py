@@ -49,9 +49,9 @@ def test_missing_host_evidence():
 def test_vehicle_direction_oracle():
     from helioslm_v5.agent.vehicle_motion_oracle import evaluate_vehicle_direction
     shot = dict(shot_id='s1', scene_id='scene', asset_sha256='a' * 64,
-                start_ms=0, end_ms=1000, rules=['vehicle_motion'])
+                start_ms=0, end_ms=1000, rules=['vehicle_motion'], actor_ids=['car1', 'car2'])
     observation = {k: shot[k] for k in ('shot_id', 'scene_id', 'asset_sha256', 'start_ms', 'end_ms')}
-    observation.update(version='world-physics-v1', coordinate_space='world_m', calibrated=True,
+    observation.update(actor_id='car1', version='world-physics-v1', coordinate_space='world_m', calibrated=True,
                        straight_segment=True, gear='forward', start_position=[0, 0, 0],
                        end_position=[2, 1, 0], heading=[0.8944271909999159, 0.4472135954999579, 0])
     cases = [
@@ -73,10 +73,15 @@ def test_vehicle_direction_oracle():
         ({'version': 'world-physics-v2'}, 'unknown'),
         ({'gear': 'neutral'}, 'unknown'),
         ({'start_ms': False}, 'unknown'),
+        ({'actor_id': 'car2'}, 'unknown'),
+        ({'actor_id': None}, 'unknown'),
     ]
     for changes, status in cases:
-        result = evaluate_vehicle_direction(shot, dict(observation, **changes))
+        result = evaluate_vehicle_direction(shot, dict(observation, **changes), expected_actor_id='car1')
         assert result['status'] == status, (changes, result)
         assert result['physics_status'] == 'unknown'
-    assert evaluate_vehicle_direction(shot, None)['status'] == 'unknown'
-    assert evaluate_vehicle_direction(dict(shot, rules=[]), observation)['status'] == 'unknown'
+    assert evaluate_vehicle_direction(shot, None, expected_actor_id='car1')['status'] == 'unknown'
+    assert evaluate_vehicle_direction(dict(shot, rules=[]), observation, expected_actor_id='car1')['status'] == 'unknown'
+    assert evaluate_vehicle_direction(shot, observation)['reason'] == 'actor_binding'
+    assert evaluate_vehicle_direction(dict(shot, actor_ids=['car2']), observation,
+                                      expected_actor_id='car1')['reason'] == 'actor_binding'

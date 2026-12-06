@@ -4073,7 +4073,7 @@ def test_director_plan_suite():
         m.test_invalid_shot(field, value)
     for name in sorted(expected - {"test_invalid_shot"}):
         getattr(m, name)()
-    _pass("test_director_plan_suite", "11 structural checks + 20 vehicle-direction oracle cases")
+    _pass("test_director_plan_suite", "11 structural checks + 24 vehicle-direction oracle cases")
 
 
 def test_sidecar_coverage_guard():
