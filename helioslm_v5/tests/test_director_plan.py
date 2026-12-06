@@ -44,3 +44,39 @@ def test_duplicate_shot():
 def test_missing_host_evidence():
     with pytest.raises(ValueError):
         validate_director_plan(plan(), CONTRACT, set())
+
+
+def test_vehicle_direction_oracle():
+    from helioslm_v5.agent.vehicle_motion_oracle import evaluate_vehicle_direction
+    shot = dict(shot_id='s1', scene_id='scene', asset_sha256='a' * 64,
+                start_ms=0, end_ms=1000, rules=['vehicle_motion'])
+    observation = {k: shot[k] for k in ('shot_id', 'scene_id', 'asset_sha256', 'start_ms', 'end_ms')}
+    observation.update(version='world-physics-v1', coordinate_space='world_m', calibrated=True,
+                       straight_segment=True, gear='forward', start_position=[0, 0, 0],
+                       end_position=[2, 1, 0], heading=[0.8944271909999159, 0.4472135954999579, 0])
+    cases = [
+        ({}, 'pass'),
+        ({'gear': 'reverse'}, 'fail'),
+        ({'end_position': [-2, -1, 0]}, 'fail'),
+        ({'gear': 'reverse', 'end_position': [-2, -1, 0]}, 'pass'),
+        ({'end_position': [0, 0, 2]}, 'unknown'),
+        ({'end_position': [0, 0, 0]}, 'unknown'),
+        ({'heading': [0, 0, 0]}, 'unknown'),
+        ({'end_position': [float('nan'), 0, 0]}, 'unknown'),
+        ({'end_position': [True, 0, 0]}, 'unknown'),
+        ({'coordinate_space': 'camera'}, 'unknown'),
+        ({'calibrated': False}, 'unknown'),
+        ({'straight_segment': False}, 'unknown'),
+        ({'asset_sha256': 'b' * 64}, 'unknown'),
+        ({'shot_id': 's2'}, 'unknown'),
+        ({'end_ms': 999}, 'unknown'),
+        ({'version': 'world-physics-v2'}, 'unknown'),
+        ({'gear': 'neutral'}, 'unknown'),
+        ({'start_ms': False}, 'unknown'),
+    ]
+    for changes, status in cases:
+        result = evaluate_vehicle_direction(shot, dict(observation, **changes))
+        assert result['status'] == status, (changes, result)
+        assert result['physics_status'] == 'unknown'
+    assert evaluate_vehicle_direction(shot, None)['status'] == 'unknown'
+    assert evaluate_vehicle_direction(dict(shot, rules=[]), observation)['status'] == 'unknown'

@@ -4061,7 +4061,8 @@ def test_director_plan_suite():
     """Run all director-plan structural checks in the daily CPU gate."""
     from helioslm_v5.tests import test_director_plan as m
     expected = {"test_valid_is_not_physics_approval", "test_invalid_shot",
-                "test_duplicate_shot", "test_missing_host_evidence"}
+                "test_duplicate_shot", "test_missing_host_evidence",
+                "test_vehicle_direction_oracle"}
     _drift_guard(m, expected)
     marks = m.test_invalid_shot.pytestmark
     assert len(marks) == 1 and marks[0].name == "parametrize", "director test marks drifted"
@@ -4072,7 +4073,7 @@ def test_director_plan_suite():
         m.test_invalid_shot(field, value)
     for name in sorted(expected - {"test_invalid_shot"}):
         getattr(m, name)()
-    _pass("test_director_plan_suite", "11 offline director-plan checks")
+    _pass("test_director_plan_suite", "11 structural checks + 20 vehicle-direction oracle cases")
 
 
 def test_sidecar_coverage_guard():
