@@ -1,5 +1,19 @@
 # HeliosLM v5 Changelog
 
+## v5.291 (2026-12-07) - offline paired evaluation comparison audit
+
+- Add `eval/eval_comparison.py` and `examples/analyze_eval_comparison.py`:
+  validate declared provenance, generation settings and paired attempt coverage
+  before reporting a comparison. Differences need explicit controls; equal-budget
+  comparisons cannot waive a changed output cap. Missing grades block comparison;
+  empty/error attempts are failures, while truncated/repeated attempts retain their
+  grades and remain in the denominator. Missing token/repetition observations stay
+  unknown. Schema fixtures never yield correctness scores.
+- Document schema, exit codes and evidence limits in `docs/EVAL_COMPARISON.md`.
+  Add 18 dependency-free unittest cases and fold their exact method set into the
+  daily registry as well as pytest. No model quality or speed gain is claimed;
+  this audits saved declarations and outcomes, not actual weights or settings.
+
 ## v5.290 (2026-12-04) - one-click "Publish release" workflow (release-v5.287)
 
 Release tooling only; no model or runtime change.
