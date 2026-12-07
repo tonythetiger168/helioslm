@@ -6,6 +6,8 @@ This checks one condition, not the entire vehicle_motion rule or publish rights.
 import math
 import re
 
+from .director_plan import MAX_WIRE_INTEGER
+
 
 def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):
     """Compare measured world displacement with heading and declared gear.
@@ -29,7 +31,7 @@ def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):
             or not isinstance(shot.get("shot_id"), str) or not shot["shot_id"].strip()
             or not isinstance(shot.get("scene_id"), str) or not shot["scene_id"].strip()
             or type(shot.get("start_ms")) is not int or type(shot.get("end_ms")) is not int
-            or not 0 <= shot["start_ms"] < shot["end_ms"]
+            or not 0 <= shot["start_ms"] < shot["end_ms"] <= MAX_WIRE_INTEGER
             or not isinstance(shot.get("rules"), list) or "vehicle_motion" not in shot["rules"]):
         return result("unknown", "invalid_shot")
     actors = shot.get("actor_ids")

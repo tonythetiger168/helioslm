@@ -1,6 +1,9 @@
 """CPU-only structural gate; not a physics oracle or execution permission."""
 import re
 
+# Millisecond timestamps must round-trip through JavaScript exactly.
+MAX_WIRE_INTEGER = (1 << 53) - 1
+
 
 def _text(value):
     return isinstance(value, str) and bool(value.strip())
@@ -36,7 +39,7 @@ def validate_director_plan(plan, contract, trusted_assets):
         require(isinstance(actors, list) and all(_text(a) for a in actors)
                 and len(actors) == len(set(actors)), 'actor identity')
         start, end = shot['start_ms'], shot['end_ms']
-        require(type(start) is int and type(end) is int and start == cursor and end > start, 'shot timeline')
+        require(type(start) is int and type(end) is int and start == cursor and 0 <= start < end <= MAX_WIRE_INTEGER, 'shot timeline')
         cursor = end
         require(_text(shot['action']) and _text(shot['camera']), 'shot description')
         rules = shot['rules']

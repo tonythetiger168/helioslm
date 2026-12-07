@@ -85,3 +85,27 @@ def test_vehicle_direction_oracle():
     assert evaluate_vehicle_direction(shot, observation)['reason'] == 'actor_binding'
     assert evaluate_vehicle_direction(dict(shot, actor_ids=['car2']), observation,
                                       expected_actor_id='car1')['reason'] == 'actor_binding'
+
+
+@pytest.mark.parametrize('end_ms,accepted', [(2**53 - 1, True), (2**53, False), (2**53 + 1, False)])
+def test_director_wire_time_bounds(end_ms, accepted):
+    p = plan()
+    p['shots'][0]['end_ms'] = end_ms
+    if accepted:
+        assert validate_director_plan(p, CONTRACT, {SHA})['duration_ms'] == end_ms
+    else:
+        with pytest.raises(ValueError, match='shot timeline'):
+            validate_director_plan(p, CONTRACT, {SHA})
+
+
+@pytest.mark.parametrize('end_ms,status', [(2**53 - 1, 'pass'), (2**53, 'unknown'), (2**53 + 1, 'unknown')])
+def test_vehicle_wire_time_bounds(end_ms, status):
+    from helioslm_v5.agent.vehicle_motion_oracle import evaluate_vehicle_direction
+    shot = dict(SHOT, end_ms=end_ms, rules=['vehicle_motion'])
+    observation = {k: shot[k] for k in ('shot_id', 'scene_id', 'asset_sha256', 'start_ms', 'end_ms')}
+    observation.update(actor_id='actor', version='world-physics-v1', coordinate_space='world_m', calibrated=True,
+                       straight_segment=True, gear='forward', start_position=[0, 0, 0],
+                       end_position=[1, 0, 0], heading=[1, 0, 0])
+    result = evaluate_vehicle_direction(shot, observation, expected_actor_id='actor')
+    assert result['status'] == status
+    assert result['physics_status'] == 'unknown'
