@@ -27,6 +27,11 @@ def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):
         return (isinstance(value, (list, tuple)) and len(value) == 3
                 and all(type(v) in (int, float) and -1e9 <= v <= 1e9 for v in value))
 
+    def unique_text_list(value):
+        return (isinstance(value, list)
+                and all(isinstance(item, str) and item.strip() for item in value)
+                and len(value) == len(set(value)))
+
     if not isinstance(shot, dict) or not isinstance(observation, dict):
         return result("unknown", "missing_observation")
     sha = shot.get("asset_sha256")
@@ -35,11 +40,11 @@ def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):
             or not isinstance(shot.get("scene_id"), str) or not shot["scene_id"].strip()
             or type(shot.get("start_ms")) is not int or type(shot.get("end_ms")) is not int
             or not 0 <= shot["start_ms"] < shot["end_ms"] <= MAX_WIRE_INTEGER
-            or not isinstance(shot.get("rules"), list) or "vehicle_motion" not in shot["rules"]):
+            or not unique_text_list(shot.get("rules")) or "vehicle_motion" not in shot["rules"]):
         return result("unknown", "invalid_shot")
     actors = shot.get("actor_ids")
     if (not isinstance(expected_actor_id, str) or not expected_actor_id.strip()
-            or not isinstance(actors, list) or expected_actor_id not in actors
+            or not unique_text_list(actors) or expected_actor_id not in actors
             or observation.get("actor_id") != expected_actor_id):
         return result("unknown", "actor_binding")
     for key in ("shot_id", "scene_id", "asset_sha256", "start_ms", "end_ms"):

@@ -85,6 +85,18 @@ def test_vehicle_direction_oracle():
     assert evaluate_vehicle_direction(shot, observation)['reason'] == 'actor_binding'
     assert evaluate_vehicle_direction(dict(shot, actor_ids=['car2']), observation,
                                       expected_actor_id='car1')['reason'] == 'actor_binding'
+    malformed = [
+        dict(shot, actor_ids=['car1', 'car1']),
+        dict(shot, actor_ids=['car1', ' ']),
+        dict(shot, actor_ids=['car1', {}]),
+        dict(shot, actor_ids=['car1', False]),
+        dict(shot, rules=['vehicle_motion', 'vehicle_motion']),
+        dict(shot, rules=['vehicle_motion', ' ']),
+        dict(shot, rules=['vehicle_motion', {}]),
+    ]
+    results = [evaluate_vehicle_direction(item, observation, expected_actor_id='car1')
+               for item in malformed]
+    assert all(r['status'] == r['physics_status'] == 'unknown' for r in results), results
 
 
 @pytest.mark.parametrize('end_ms,accepted', [(2**53 - 1, True), (2**53, False), (2**53 + 1, False)])
