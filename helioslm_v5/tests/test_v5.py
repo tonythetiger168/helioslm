@@ -208,6 +208,7 @@ TESTS = [
     # fails the daily suite loudly until registered. See CHANGELOG v5.155.
     case_upstream_suites.test_zhtw_corpus_suite,
     case_upstream_suites.test_api_accounting_suite,
+    case_upstream_suites.test_eval_comparison_suite,
     # limitations round (2026-10-26): the v5.106/v5.149 MoE dispatch
     # acceptance pins lived only in a pytest sidecar the daily gate never
     # ran; the wrapper folds them in (drift-guarded), and the case_moe
