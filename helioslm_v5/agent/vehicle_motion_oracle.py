@@ -6,7 +6,11 @@ This checks one condition, not the entire vehicle_motion rule or publish rights.
 import math
 import re
 
-from .director_plan import MAX_WIRE_INTEGER
+# The production package and the legacy harness both import agent modules.
+if __package__:
+    from .director_plan import MAX_WIRE_INTEGER
+else:
+    from director_plan import MAX_WIRE_INTEGER
 
 
 def evaluate_vehicle_direction(shot, observation, *, expected_actor_id=None):

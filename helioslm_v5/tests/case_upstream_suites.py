@@ -4062,7 +4062,8 @@ def test_director_plan_suite():
     from helioslm_v5.tests import test_director_plan as m
     expected = {"test_valid_is_not_physics_approval", "test_invalid_shot",
                 "test_duplicate_shot", "test_missing_host_evidence",
-                "test_vehicle_direction_oracle"}
+                "test_vehicle_direction_oracle", "test_director_wire_time_bounds",
+                "test_vehicle_wire_time_bounds"}
     _drift_guard(m, expected)
     marks = m.test_invalid_shot.pytestmark
     assert len(marks) == 1 and marks[0].name == "parametrize", "director test marks drifted"
@@ -4071,9 +4072,21 @@ def test_director_plan_suite():
     assert len(cases) == 8, "director invalid-shot coverage drifted"
     for field, value in cases:
         m.test_invalid_shot(field, value)
-    for name in sorted(expected - {"test_invalid_shot"}):
+    wire_cases = {
+        "test_director_wire_time_bounds": ("end_ms,accepted", (True, False, False)),
+        "test_vehicle_wire_time_bounds": ("end_ms,status", ("pass", "unknown", "unknown")),
+    }
+    boundary = (2**53 - 1, 2**53, 2**53 + 1)
+    for name, (arg_names, answers) in wire_cases.items():
+        fn = getattr(m, name)
+        mark = fn.pytestmark
+        assert len(mark) == 1 and mark[0].name == "parametrize" and not mark[0].kwargs
+        assert mark[0].args == (arg_names, list(zip(boundary, answers))), f"{name} parameters drifted"
+        for args in mark[0].args[1]:
+            fn(*args)
+    for name in sorted(expected - {"test_invalid_shot"} - set(wire_cases)):
         getattr(m, name)()
-    _pass("test_director_plan_suite", "11 structural checks + 24 vehicle-direction oracle cases")
+    _pass("test_director_plan_suite", "11 structural + 24 vehicle-direction + 6 wire-boundary cases")
 
 
 def test_sidecar_coverage_guard():
