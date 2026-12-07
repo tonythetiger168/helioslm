@@ -4062,18 +4062,26 @@ def test_director_plan_suite():
     from helioslm_v5.tests import test_director_plan as m
     expected = {"test_valid_is_not_physics_approval", "test_invalid_shot",
                 "test_duplicate_shot", "test_missing_host_evidence",
-                "test_vehicle_direction_oracle"}
+                "test_vehicle_direction_oracle", "test_director_wire_time_bounds",
+                "test_vehicle_wire_time_bounds"}
     _drift_guard(m, expected)
-    marks = m.test_invalid_shot.pytestmark
-    assert len(marks) == 1 and marks[0].name == "parametrize", "director test marks drifted"
-    assert marks[0].args[0] == "field,value" and not marks[0].kwargs, "director test parameters drifted"
-    cases = marks[0].args[1]
-    assert len(cases) == 8, "director invalid-shot coverage drifted"
-    for field, value in cases:
-        m.test_invalid_shot(field, value)
-    for name in sorted(expected - {"test_invalid_shot"}):
+    parameterized = {
+        "test_invalid_shot": ("field,value", 8),
+        "test_director_wire_time_bounds": ("end_ms,accepted", 3),
+        "test_vehicle_wire_time_bounds": ("end_ms,status", 3),
+    }
+    for name, (signature, count) in parameterized.items():
+        fn = getattr(m, name)
+        marks = fn.pytestmark
+        assert len(marks) == 1 and marks[0].name == "parametrize", name
+        assert marks[0].args[0] == signature and not marks[0].kwargs, name
+        cases = marks[0].args[1]
+        assert len(cases) == count, name
+        for args in cases:
+            fn(*args)
+    for name in sorted(expected - parameterized.keys()):
         getattr(m, name)()
-    _pass("test_director_plan_suite", "11 structural checks + 24 vehicle-direction oracle cases")
+    _pass("test_director_plan_suite", "18 director and vehicle checks including wire bounds")
 
 
 def test_sidecar_coverage_guard():
