@@ -1039,9 +1039,30 @@ def test_hsh_llm_suite():
             getattr(m, name)(mp)
         finally:
             mp.undo()
+    import unittest
+    from helioslm_v5.tests.test_hsh_eval_observation import HshEvalObservationTest
+    loader = unittest.TestLoader()
+    expected_obs = {
+        "test_nonstreaming_missing_invalid_zero_and_positive",
+        "test_streaming_no_summary_partial_summary_and_true_zero",
+        "test_wire_fallback_and_conflicting_models",
+        "test_seeded_counts_and_no_double_count_reasoning",
+        "test_observed_input_to_actual_comparison_audit",
+        "test_scripted_adapter_keeps_existing_result_shape",
+    }
+    observed = set(loader.getTestCaseNames(HshEvalObservationTest))
+    assert observed == expected_obs, (
+        f"hsh evaluation observation tests drifted: "
+        f"new={sorted(observed - expected_obs)} gone={sorted(expected_obs - observed)}")
+    result = unittest.TestResult()
+    loader.loadTestsFromTestCase(HshEvalObservationTest).run(result)
+    assert (result.wasSuccessful() and result.testsRun == len(expected_obs)
+            and not result.skipped and not result.expectedFailures), (
+        f"hsh evaluation observations: {result.testsRun}/{len(expected_obs)} run; "
+        f"errors={result.errors} failures={result.failures} skipped={result.skipped}")
     _pass("test_hsh_llm_suite",
-          "hsh llm streaming/retry: all 4 sidecar tests (monkeypatch "
-          "stand-in, injected opener, no network) under the daily gate")
+          "hsh streaming/retry (5) and evaluation observations (6) ran "
+          "under the daily gate with injected openers and no network")
 
 
 def test_kv_cache_analytic_suite():
@@ -1297,6 +1318,7 @@ FOLDED_SIDECARS = {
     # limitations round 2026-11-04 (hsh kernel + offline llm pins)
     "test_hsh_kernel": "test_hsh_kernel_suite",
     "test_hsh_llm": "test_hsh_llm_suite",
+    "test_hsh_eval_observation": "test_hsh_llm_suite",
     # published KV-cache row: analytic pin, folded the day it landed
     "test_kv_cache_analytic": "test_kv_cache_analytic_suite",
     # worker launch env: file parse, folded the day it landed
