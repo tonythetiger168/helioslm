@@ -1,5 +1,127 @@
 # HeliosLM v5 Changelog
 
+## v5.291 (2026-12-07) - offline paired evaluation comparison audit
+
+- Add `eval/eval_comparison.py` and `examples/analyze_eval_comparison.py`:
+  validate declared provenance, generation settings and paired attempt coverage
+  before reporting a comparison. Differences need explicit controls; equal-budget
+  comparisons cannot waive a changed output cap. Missing grades block comparison;
+  empty/error attempts are failures, while truncated/repeated attempts retain their
+  grades and remain in the denominator. Missing token/repetition observations stay
+  unknown. Schema fixtures never yield correctness scores.
+- Document schema, exit codes and evidence limits in `docs/EVAL_COMPARISON.md`.
+  Add 18 dependency-free unittest cases and fold their exact method set into the
+  daily registry as well as pytest. No model quality or speed gain is claimed;
+  this audits saved declarations and outcomes, not actual weights or settings.
+
+## v5.290 (2026-12-04) - one-click "Publish release" workflow (release-v5.287)
+
+Release tooling only; no model or runtime change.
+
+- `.github/workflows/publish-release.yml` (manual, `workflow_dispatch`,
+  input `version`): verifies `release/v<version>/SHA256SUMS.txt` against
+  its ML-DSA-65 signature and the published public key, checks every
+  SHA-256, then runs `gh release create release-v<version>` at the commit
+  in `release/v<version>/COMMIT` with `RELEASE_NOTES.md` as the notes and
+  the wheel, sdist, `SHA256SUMS.txt` and the `.mldsa65.sig` as assets.
+  It refuses to publish if any check fails.
+- `release/v5.287/`: the signed files built from `4e791ca` (the v5.287
+  merge) with `scripts/build_release.py --sign-key`. No private key.
+- Tests: `test_build_release.test_committed_release_files_verify`
+  (signature, every checksum, a full commit SHA, no key file).
+
+## v5.289 (2026-12-03) - harness SFT: generated Python bug-fix trajectories (swe_gen)
+
+New `helioslm_v5/eval/swe_gen.py` builds small Python repositories with
+one bug each (10 families: inclusive ranges, `>` vs `>=`, case-insensitive
+lookup, stripping and dropping empty items, empty-list mean, clamping,
+float percentage, upper-case vowels, `n == 0` slices, upper-case
+initials), worded like the `swe_bench` tasks but never equal to any of
+its 20 evaluation tasks. Each scripted trajectory reads the code, runs
+the visible test, rewrites the whole file with a quoted heredoc
+(`cat > mod.py <<'EOF'`), re-runs the test, tries the issue's example
+with `python3 -c`, then says DONE. Every task is checked in a sandbox:
+the buggy repo fails the hidden test and the fixed one passes the
+visible and hidden tests. In half the tasks the visible test already
+reproduces the issue, so its first run fails; that step is marked
+`allow_fail` (history only, never a training target).
+Buggy and fixed files always differ in size so a cached `.pyc` cannot
+hide the rewrite.
+`build_dataset(n_swe_gen=N)` adds these as `term_bench` protocol rows;
+the default `n_swe_gen=0` leaves the existing byte stream unchanged.
+Test: `case_harness_sft_data.test_swe_gen_rewrite_trajectories`.
+
+## v5.288 (2026-12-03) - term_bench: binary command output no longer crashes a run
+
+`term_bench.run_command` decoded the sandbox's stdout/stderr as strict
+UTF-8, so a model that ran `cat` on a binary file (here an archive in
+term/09) raised `UnicodeDecodeError` and aborted the whole Agentic Index
+run. Output is now decoded with `errors="replace"` (bad bytes become
+U+FFFD); scoring and every other output are unchanged.
+The std_bench reference artifact is regenerated: only its recorded
+term_bench.py input hash changes, every gate is identical.
+`test_term_bench.test_sandbox_limits` checks a gzip-magic byte string.
+
+## v5.287 (2026-12-03) - HeliosLM V5 official release package
+
+Release tooling and docs; no model or runtime change.
+
+- `scripts/build_release.py --out dist/release` builds the release files
+  with setuptools' PEP 517 backend (needs setuptools>=77, checked):
+  `helioslm-<version>.tar.gz`, `helioslm-<version>-py3-none-any.whl`,
+  `RELEASE_NOTES.md` (the `## V<major>` section of `docs/RELEASES.md`)
+  and `SHA256SUMS.txt`. Release tags are `release-v<version>`; the plain
+  `v1.x` tags stay with the legacy plugin harness.
+- Post-quantum signing: `scripts/release_sign.py keygen|sign|verify`
+  (ML-DSA-65, FIPS 204, pure mode, empty context, via `cryptography>=48`).
+  `build_release.py --sign-key <pem>` signs `SHA256SUMS.txt` into
+  `SHA256SUMS.txt.mldsa65.sig` (armored base64, 3,309-byte signature).
+  Public key `docs/release-signing/helioslm-release-mldsa65.pub.pem`;
+  the private key is never in the repo (`RELEASE_KEY_PASSPHRASE`
+  encrypts it when set). `cryptography==51.0.0` added to
+  `requirements-test-extras.txt` so CI runs the signing tests.
+- `docs/RELEASES.md`: V5 release notes (contents, install, the preview
+  models that ship with it) and the V1–V4 prototype history from the
+  2026-09-12 root snapshot (removed in `8fbb9346`, not supported).
+- README: "Current release" section linking both; `docs/demo.gif` (was a
+  v5.27 capture) replaced by a model demo, new `docs/harness_demo.gif`.
+- `examples/chat_stream.py "<question>"`: stream one answer from a running
+  llama-server (standard library only); the model demo GIF renders this
+  request's recorded stream.
+- hsh web `--demo` model: its hint now points at `--openai-base` instead
+  of one provider's key variable.
+- Measured on CPU: sdist 457 files / wheel 430 files, no checkpoints,
+  PDFs or data files inside.
+- Tests: `test_build_release.py` (version source, notes section,
+  checksum lines, SSE parsing of `chat_stream.py`, ML-DSA-65 sign /
+  verify / tamper / wrong-key / encrypted-key, published public key).
+
+## v5.286 (2026-12-02) - multi-step term_bench training trajectories (generator v2)
+
+Harness SFT data only; no model or runtime change.
+
+The v5.284 run (10,000 generated one-command tasks, all 50 evaluation
+tasks held out) scored 0/50 on term_bench: 451 of 480 evaluation steps
+were invalid replies after step 1, and first commands reused the
+generator's small name pool instead of the names in the instruction.
+
+- `term_bench_gen.generate(..., version=2)`:
+  - File and directory names come from a large space (realistic stems,
+    stem+pseudo-word, random pseudo-words) instead of a 35-word pool.
+  - Each solution becomes a trajectory: read-only look (`ls`, `cat` or
+    `head` of the named files), the scripted command(s), a read-only
+    check of the produced files, then DONE. Prompts after step 1 carry
+    the real command output.
+  - About 25% of tasks first `cat` a one-letter misspelling of the input
+    file, get the real shell error, then `ls` and continue. The failing
+    step is marked `allow_fail`; it appears in later prompts' history but
+    is never a training target or a format drill.
+  - Measured on CPU: 2,000 tasks, 0 checker failures, 3 duplicates
+    rejected, >=115 per family, 465 recovery trajectories, 3-7 steps.
+- `version=1` (default) is unchanged; `build_dataset(...,
+  term_gen_version=2)` selects v2.
+- Tests: `case_harness_sft_data.test_term_bench_gen_v2_multistep`.
+
 ## v5.285 (2026-12-02) - five more sidecar folds (T107/T108/T115/T128/DecisionHead)
 
 Daily-maintenance release. TESTS 256 -> 261; sidecar backlog 73 -> 68.

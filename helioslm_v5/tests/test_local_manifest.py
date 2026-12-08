@@ -1,12 +1,48 @@
 """Offline package integrity regression cases; synthetic bytes only."""
 import hashlib
+import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 from examples import local_manifest
 
 
 class ManifestTests(unittest.TestCase):
+    def test_cli_exit_codes_follow_required_files_and_actual_bytes(self):
+        """Use the standard SHA-256 abc vector as an independent expected digest."""
+        script = Path(__file__).resolve().parents[2] / "examples" / "local_manifest.py"
+        digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "model.bin").write_bytes(b"abc")
+            manifest = {"schema_version": 1, "files": [
+                {"path": "model.bin", "bytes": 3, "sha256": digest}]}
+            source = root / "manifest.json"
+
+            def run():
+                source.write_text(json.dumps(manifest), encoding="utf-8")
+                return subprocess.run(
+                    [sys.executable, "-S", str(script), str(root), str(source),
+                     "--require-file", "model.bin", "--require-file", "tokenizer.json"],
+                    capture_output=True, text=True, timeout=15)
+
+            missing = run()
+            self.assertEqual(missing.returncode, 1, missing.stderr)
+            self.assertEqual(json.loads(missing.stdout)["missing_required_paths"], ["tokenizer.json"])
+            (root / "tokenizer.json").write_bytes(b"abc")
+            manifest["files"].append({"path": "tokenizer.json", "bytes": 3, "sha256": digest})
+            good = run()
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertTrue(json.loads(good.stdout)["integrity_verified"])
+            self.assertFalse(json.loads(good.stdout)["model_load_verified"])
+            (root / "tokenizer.json").write_bytes(b"bad")
+            bad = run()
+            self.assertEqual(bad.returncode, 1, bad.stderr)
+            report = json.loads(bad.stdout)
+            self.assertEqual([row["status"] for row in report["files"]], ["match", "mismatch"])
+
     def test_package_results_preserve_each_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

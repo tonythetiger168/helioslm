@@ -12,6 +12,30 @@ SCRIPT = Path(__file__).resolve().parents[2] / "examples" / "local_doctor.py"
 
 
 class LocalDoctorTests(unittest.TestCase):
+    def test_normal_python_discovers_metadata_without_importing_torch(self):
+        """A synthetic distribution tests discovery, never model readiness."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            info = root / "torch-0.0.0.dist-info"
+            info.mkdir()
+            (info / "METADATA").write_text(
+                "Metadata-Version: 2.1\nName: torch\nVersion: 0.0.0\n", encoding="utf-8")
+            (root / "torch.py").write_text(
+                "raise AssertionError('doctor must not import torch')\n", encoding="utf-8")
+            checkpoint = root / "synthetic.pt"
+            checkpoint.write_bytes(b"not a model")
+            env = dict(os.environ, PYTHONPATH=str(root))
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--json", "--checkpoint", str(checkpoint)],
+                capture_output=True, text=True, timeout=15, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["checks"]["torch"],
+                         {"status": "installed_unverified", "version": "0.0.0"})
+        self.assertTrue(report["prerequisites_found"])
+        self.assertFalse(report["ready"])
+        self.assertFalse(report["model_load_verified"])
+
     def run_doctor(self, *args, env=None):
         return subprocess.run([sys.executable, "-S", str(SCRIPT), "--json", *args],
                               capture_output=True, text=True, timeout=15, env=env)

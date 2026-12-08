@@ -771,7 +771,9 @@ def run_command(cmd, root, timeout=CMD_TIMEOUT_S):
               if os.name == "posix" else {})
     p = subprocess.Popen(["bash", "-c", cmd], cwd=root, env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, **kwargs)
+                         text=True, errors="replace", **kwargs)
+    # errors="replace": a model may cat a binary file (e.g. a .tar.gz);
+    # undecodable bytes become U+FFFD instead of crashing the whole run
     try:
         so, se = p.communicate(timeout=timeout)
         rc = p.returncode

@@ -89,6 +89,40 @@ def test_zhtw_corpus_suite():
           "daily gate (opencc case self-skips without OpenCC)")
 
 
+def test_eval_comparison_suite():
+    """Offline comparison audit: every unittest case also runs in the daily gate."""
+    import unittest
+    from helioslm_v5.tests import test_eval_comparison as m
+    expected = {
+        "test_paired_order_invariance_and_no_mutation",
+        "test_missing_metadata_blocks_even_when_both_missing",
+        "test_all_undeclared_differences_block",
+        "test_explicit_checkpoint_comparison",
+        "test_token_budget_requires_separate_comparison_kind",
+        "test_task_and_grader_differences_cannot_be_waived",
+        "test_different_paired_plan_blocks",
+        "test_missing_attempt_does_not_inflate_accuracy",
+        "test_duplicate_attempt_rejected",
+        "test_empty_error_truncated_repeated_stay_in_denominator",
+        "test_ungraded_answers_block_comparison",
+        "test_missing_observations_remain_unknown",
+        "test_fixture_scores_suppressed_and_cannot_mix",
+        "test_invalid_config_scalars_rejected",
+        "test_unknown_fields_rejected",
+        "test_invalid_plan_rejected_without_allocating_product",
+        "test_invalid_record_rejected",
+        "test_cli_exit_codes_and_input_preservation",
+    }
+    _drift_guard(m.TestEvalComparison, expected)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(m.TestEvalComparison)
+    result = unittest.TestResult()
+    suite.run(result)
+    assert result.testsRun == len(expected) and result.wasSuccessful() and not result.skipped, (
+        f"comparison audit: ran={result.testsRun}; errors={result.errors}; "
+        f"failures={result.failures}; skipped={result.skipped}")
+    _pass("test_eval_comparison_suite", "all 18 offline comparison audit cases passed")
+
+
 def test_api_accounting_suite():
     """Offline API cost/provenance audit (v5.154): cache-bucket
     accounting against a hand-computed invoice, invalid-usage and
@@ -1234,6 +1268,7 @@ def test_kv_cache_analytic_suite():
 FOLDED_SIDECARS = {
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
+    "test_eval_comparison": "test_eval_comparison_suite",
     "test_moe_batched_dispatch": "test_moe_dispatch_suite",
     "test_kda_recompute": "test_kda_recompute_suite",
     "test_moe_compile": "test_moe_compile_suite",
@@ -1475,7 +1510,7 @@ FOLDED_SIDECARS = {
 # stay out of the gate; it only means "known, pending triage".
 EXEMPT_SIDECARS = {
     'test_async_grpo',
-    'test_bench_quant',
+    'test_bench_quant', 'test_build_release',
     'test_cuda_device_paths', 'test_cuda_smoke', 'test_custom_attention_notebook',
     'test_cvdp_bench',
     'test_device_matrix',
@@ -4066,7 +4101,7 @@ def test_local_artifact_tools_suite():
     from helioslm_v5.tests import test_local_doctor, test_local_manifest
 
     suite = unittest.TestSuite()
-    for module, expected_count in ((test_local_doctor, 16), (test_local_manifest, 5)):
+    for module, expected_count in ((test_local_doctor, 17), (test_local_manifest, 6)):
         cases = unittest.defaultTestLoader.loadTestsFromModule(module)
         assert cases.countTestCases() == expected_count, (
             f"{module.__name__}: expected {expected_count} cases, "
@@ -4082,16 +4117,16 @@ def test_local_artifact_tools_suite():
     assert (
         result.wasSuccessful()
         and not result.expectedFailures
-        and result.testsRun == 21
+        and result.testsRun == 23
         and observed_skips == allowed_skips
     ), (
-        f"offline artifact tools: ran {result.testsRun}/21, "
+        f"offline artifact tools: ran {result.testsRun}/23, "
         f"skipped={observed_skips}, expected_failures={result.expectedFailures}, "
         f"failures={result.failures}, errors={result.errors}, "
         f"unexpected_successes={result.unexpectedSuccesses}"
     )
     _pass("test_local_artifact_tools_suite",
-          f"Offline doctor and manifest: {21 - len(observed_skips)} passed, "
+          f"Offline doctor and manifest: {23 - len(observed_skips)} passed, "
           f"{len(observed_skips)} platform-only skipped")
 
 

@@ -91,13 +91,17 @@ def gen_term_bench(exclude=frozenset(), tasks=None):
             root = Path(td)
             term_bench.seed_sandbox(task, root)
             history = []
+            allow = set(task.get("allow_fail", ()))
             for step, cmd in enumerate(task["solution"]):
                 prompt = term_bench.render_prompt(task, history, step)
-                rows.append(_row("term_bench", _chat(
-                    f"term_bench/{task['id']}/step{step}", prompt,
-                    f"```bash\n{cmd}\n```")))
+                # an intentionally failing step (generated v2 recovery
+                # trajectories) stays in the history but is never a target
+                if step not in allow:
+                    rows.append(_row("term_bench", _chat(
+                        f"term_bench/{task['id']}/step{step}", prompt,
+                        f"```bash\n{cmd}\n```")))
                 code, out = term_bench.run_command(cmd, root)
-                if code != 0:
+                if (code != 0) != (step in task.get("allow_fail", ())):
                     raise ValueError(
                         f"{task['id']}: scripted solution failed: {cmd!r}")
                 history.append((cmd, code, out))
@@ -132,6 +136,8 @@ def gen_term_bench_format(n_variants=64, seed=20261126, exclude=frozenset(),
     rows = []
     for i in range(n_variants):
         task = tasks[rng.randrange(len(tasks))]
+        while task.get("allow_fail"):   # never drill a deliberate mistake
+            task = tasks[rng.randrange(len(tasks))]
         tid = task["id"]
         if i % 4 == 3:
             trap = task.get("trap") or ""
@@ -644,7 +650,7 @@ def gen_grounded_chat():
 
 def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
                   n_generated=1000, n_format=0, heldout=False,
-                  n_term_gen=0):
+                  n_term_gen=0, term_gen_version=1, n_swe_gen=0):
     """Build all tracks; returns (rows, report).
 
     The defaults land at ~99k rows for the T0 dataset while keeping every
@@ -661,6 +667,13 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
     ``n_term_gen`` > 0 adds that many procedurally generated term_bench
     style tasks (``term_bench_gen``, never equal to an evaluation task);
     the term_bench format drills then also draw from them.
+    ``term_gen_version=2`` uses the multi-step generator (look, act,
+    check; large name space; some recover from a real shell error).
+    ``n_swe_gen`` > 0 adds that many generated Python bug-fix tasks
+    (``swe_gen``: run the test, rewrite the whole file with a heredoc,
+    re-run the test, then DONE) as ``term_bench`` protocol rows; the 20
+    ``swe_bench`` evaluation tasks are never used. ``n_swe_gen=0`` keeps
+    the earlier byte stream.
     """
     rows, report = [], {}
     if heldout == "all":
@@ -673,12 +686,22 @@ def build_dataset(seed=20261126, n_variants=30000, n_recovery=8000,
     gen_tasks = []
     if n_term_gen:
         from helioslm_v5.eval import term_bench_gen
-        gen_tasks, gen_rep = term_bench_gen.generate(n_term_gen)
+        gen_tasks, gen_rep = term_bench_gen.generate(
+            n_term_gen, version=term_gen_version)
         tbg = gen_term_bench(tasks=gen_tasks)
         rows += tbg
         report["term_bench"]["generated_tasks"] = len(gen_tasks)
         report["term_bench"]["generated_rows"] = len(tbg)
         report["term_bench"]["generated_per_family"] = gen_rep["per_family"]
+        report["term_bench"]["generator_version"] = term_gen_version
+    if n_swe_gen:
+        from helioslm_v5.eval import swe_gen
+        swe_tasks, swe_rep = swe_gen.generate(n_swe_gen)
+        swr = gen_term_bench(tasks=swe_tasks)
+        rows += swr
+        report["term_bench"]["swe_gen_tasks"] = len(swe_tasks)
+        report["term_bench"]["swe_gen_rows"] = len(swr)
+        report["term_bench"]["swe_gen_per_family"] = swe_rep["per_family"]
     lh = gen_long_horizon(n_variants=n_variants, seed=seed,
                           scripted=not heldout)
     rows += lh
