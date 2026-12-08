@@ -57,6 +57,26 @@ class LLMError(RuntimeError):
         self.retry_after = retry_after
 
 
+def _reported_model(model):
+    return model if isinstance(model, str) and model.strip() else None
+
+
+def _observed_count(obj, key):
+    value = obj.get(key) if isinstance(obj, dict) else None
+    return value if type(value) is int and value >= 0 else None
+
+
+def _openai_evaluation_observation(usage, model):
+    """Separate provider observations from zero-filled display counters."""
+    if not isinstance(usage, dict):
+        usage = {}
+    return {"input_tokens": _observed_count(usage, "prompt_tokens"),
+            "output_tokens": _observed_count(usage, "completion_tokens"),
+            "reasoning_tokens": _observed_count(
+                usage.get("completion_tokens_details"), "reasoning_tokens"),
+            "reported_model": _reported_model(model)}
+
+
 def _normalize(out):
     if not isinstance(out, dict):
         raise LLMError("adapter must return a dict")
@@ -67,7 +87,8 @@ def _normalize(out):
             args = json.dumps(args, ensure_ascii=False, sort_keys=True)
         calls.append({"id": c.get("id") or f"call_{i}", "name": c["name"],
                       "arguments": args})
-    usage = {k: int((out.get("usage") or {}).get(k, 0))
+    display_usage = out.get("usage") or {}
+    usage = {k: int(0 if display_usage.get(k) is None else display_usage[k])
              for k in ("input_tokens", "output_tokens", "reasoning_tokens")}
     cached = int((out.get("usage") or {}).get("cached_input_tokens") or 0)
     if cached:
@@ -78,6 +99,13 @@ def _normalize(out):
         res["reasoning"] = out["reasoning"]
     if out.get("finish_reason"):
         res["finish_reason"] = str(out["finish_reason"])
+    observation = out.get("evaluation_observation")
+    if isinstance(observation, dict):
+        res["evaluation_observation"] = {
+            **{k: _observed_count(observation, k)
+               for k in ("input_tokens", "output_tokens", "reasoning_tokens")},
+            "reported_model": _reported_model(observation.get("reported_model")),
+        }
     return json.loads(json.dumps(res, allow_nan=False))
 
 
@@ -280,6 +308,8 @@ class OpenAICompatAdapter:
                           (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0},
                 "finish_reason": resp["choices"][0].get("finish_reason"),
                 "model": resp.get("model"),
+                "evaluation_observation": _openai_evaluation_observation(
+                    resp.get("usage"), resp.get("model")),
                 "stream": []}
 
     def complete(self, request, on_chunk=None):
@@ -323,6 +353,8 @@ class OpenAICompatAdapter:
         """Fold an OpenAI-style SSE stream into one adapter message."""
         content, reasoning, calls, stream = [], [], {}, []
         usage, finish, model = {}, None, None
+        done, terminal_usage, usage_summaries = False, None, 0
+        reported_model, model_conflict = None, False
         events, other = 0, []
 
         def emit(kind, text):
@@ -345,11 +377,21 @@ class OpenAICompatAdapter:
             events += 1
             data = line[5:].strip()
             if data == "[DONE]":
+                done = True
                 break
             ev = json.loads(data)
             if ev.get("error"):
                 raise LLMError(f"stream error: {ev['error']}", transient=True)
             model = ev.get("model") or model
+            candidate_model = _reported_model(ev.get("model"))
+            if candidate_model is not None:
+                if reported_model is not None and candidate_model != reported_model:
+                    model_conflict = True
+                reported_model = candidate_model
+            terminal_usage = None
+            if ev.get("choices") == [] and isinstance(ev.get("usage"), dict):
+                terminal_usage = ev["usage"]
+                usage_summaries += 1
             if ev.get("usage"):
                 usage = ev["usage"]
             for ch in ev.get("choices") or []:
@@ -391,7 +433,10 @@ class OpenAICompatAdapter:
                           "reasoning_tokens": details.get("reasoning_tokens", 0),
                           "cached_input_tokens": usage.get("prompt_cache_hit_tokens") or
                           (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0},
-                "finish_reason": finish, "model": model, "stream": stream}
+                "finish_reason": finish, "model": model, "stream": stream,
+                "evaluation_observation": _openai_evaluation_observation(
+                    terminal_usage if done and usage_summaries == 1 else None,
+                    None if model_conflict else reported_model)}
 
 
 # ----- retrying transient failures --------------------------------------------
