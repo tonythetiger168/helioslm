@@ -1,5 +1,121 @@
-# HeliosLM v5.251 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.285 - DeepSeek/K3-Style Architecture
 
+v5.285 (2026-12-02): five more sidecars folded into the mandated daily
+gate (test_nope_temperature/T107, test_global_prope_kv/T108,
+test_mopd/T115, test_ple/T128, test_lm_decision_head/v5.41; 145 folded /
+68 exempt, TESTS 261, ~4.7 s cold combined on CPU). test_logit_kd was
+evaluated and stays EXEMPT (np.memmap train.bin trips a Windows
+file-lock on tempdir teardown — same class as the hsh_presets fix). The
+entry also records the 2026-12-01 T109/T116 fold (TESTS 254 -> 256)
+that landed without a CHANGELOG entry.
+v5.284 (2026-12-01): procedural term_bench training tasks (#328) — 17
+verified task families with randomized names/data/phrasing;
+build_dataset(heldout="all", n_term_gen=N) holds out all 50 eval tasks
+and replays N generated tasks instead. Default manifests unchanged.
+v5.283 (2026-12-01): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v18_agent_plugins/T50, test_v19_extended/T51,
+test_v123_spatial/T165, test_mtp_light/T105; 138 folded / 75 exempt,
+TESTS 254, ~10.5 s cold combined on CPU). test_toy_bpe and the
+test_kda_chunked/test_kda_subchunk pair were evaluated and stay EXEMPT
+(pytest-shaped: parametrize/raises; the gate runs no pytest shims). The
+entry also records the 2026-11-30 T58/T49 fold (TESTS 248 -> 250) that
+landed without a CHANGELOG entry.
+v5.282 (2026-11-30): harness SFT held-out split for clean T2 scoring
+(#327) — build_dataset(heldout=True) keeps every 5th term_bench task
+and the five scripted long_horizon scenarios out of all training rows,
+so the T3 terminal/long_horizon scores no longer measure recall of
+training tasks.
+v5.281 (2026-11-30): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v15_math/T47, test_v111_office/T53,
+test_v120_dna/T62, test_v122_crypto_cloud/T64; 132 folded / 81 exempt,
+TESTS 248, ~7 s cold combined on CPU, the T53 office round-trip writes
+dominating at ~4.0 s).
+v5.280 (2026-11-29): four more harness-plugin sidecars folded into the
+mandated daily gate (test_v19_common/T51, test_v113_media/T55,
+test_v118_robot_slam_vision/T60, test_v121_science/T63; 128 folded /
+85 exempt, TESTS 244, ~12.2 s cold combined on CPU). test_v14_qwen was
+evaluated and stays EXEMPT per the 2026-11-28 triage (real 0.6B model
+load on hosts with a qwen/ checkout). The entry also records the
+2026-11-28 T48/T59 fold (TESTS 238 -> 240) that landed without a
+CHANGELOG entry.
+v5.279 (2026-11-28): web UI fixes (#324) — v2 LocalHeliosBackend can
+actually load a repo checkpoint now (correct config import, repo-root
+sys.path, strict=True with in-stream error reporting), and the legacy
+v1 UI binds loopback-only with the same Host/Origin checks as v2.
+v5.278 (2026-11-28): four harness-plugin smoke sidecars folded into
+the mandated daily gate (test_v112_niche/T54, test_v114_blender_omi/T56,
+test_v115_benchmark/T57, test_v119_voice_ui_drive/T61; 122 folded /
+91 exempt, TESTS 238, ~3.2 s combined on CPU). The entry also records
+the four 2026-11-27 interim merges that landed without a CHANGELOG
+entry (#320, #321, the T15/T34 fold, #322).
+v5.277 (2026-11-27): four more zero-fixture sidecars folded into the
+mandated daily gate (test_calibrated_router/T30, test_csa_learned/T93,
+test_csa_learned_h64/T94, test_kv_compress/T23; 116 folded / 97 exempt,
+TESTS 232, ~27 s combined on CPU). Also fixes the gate's exit code for
+nested _pass rows (a fully green run exits 0 again), the tbench adapter
+fixture's CRLF byte inflation on Windows (write_bytes), and the
+terminal-eval sandbox PATH (git lives in /mingw64/bin, outside the
+pinned /usr/bin set).
+v5.275 (2026-11-23): CHANGELOG catch-up for #285-#294 (Agentic
+Index contract and adapters, outcome calibration, review-plan closure
+oracles); no code change.
+v5.274 (2026-11-22): three more sidecar suites folded into the mandated
+daily gate (OS6 MoE configuration table, T121 API-teacher distillation,
+T106 gpt-oss clamped SwiGLU; 104 folded / 108 exempt, TESTS 216). All
+three are plain zero-argument functions; none needed pytest shims
+(combined ~5.6 s, gate budget untouched). test_calibrated_prefetcher
+was triaged and stays exempt for now (its stable/chaos arms run real
+training loops, ~47 s — same discipline as test_option_matrix).
+v5.273 (2026-11-21): five more sidecar suites folded into the mandated
+daily gate (T12 attention-residual oracles, long-context needle probes,
+T39 grounded replay, T35 RLCD head, v5.42 mini-bench harness; 98 folded
+/ 114 exempt, TESTS 209). All five are plain zero-argument functions;
+none needed pytest shims. test_option_matrix was triaged and stays
+exempt for now (its 465-combo pairwise matrix runs ~157 s, too slow
+for the mandated gate).
+v5.271 (2026-11-17): five more sidecar suites folded into the mandated
+daily gate (v5.23 agent layer, SWE task gates, SWE agent RL, tool-call
+recovery, deep harness wiring; 91 folded / 121 exempt, TESTS 202). All
+five are plain zero-argument functions; none needed pytest shims.
+test_term_bench was triaged and stays exempt (binds 127.0.0.1).
+v5.269 (2026-11-14): five more sidecar suites folded into the mandated
+daily gate (agent harness, three-modes benchmark, GRPO length penalty,
+GRPO U1, D4 agent-trajectory distillation; 86 folded / 126 exempt,
+TESTS 197). test_distill_agent gained the in-file pytest raises shim
+and explicit UTF-8 JSONL reads (Windows cp950 fix). Same-day repair of
+the upstream v5.268 fold: test_jax_pretrain.py carries the in-file
+pytest shim (raises/approx/importorskip) so the gate runs without
+pytest, and its wrapper gc.collect()s before temp-dir cleanup to
+release np.memmap shard handles (Windows WinError 32).
+v5.265 (2026-11-11): the OpenTitan bug-fix bench records each answer's
+failure stage and scoring time, and `ot_bugfix_run.py report` writes a
+per-task CSV (baseline for the H4 repair run).
+v5.264 (2026-11-11): seven more sidecar suites folded into the mandated
+daily gate (chat-tuned packaging, CSA, DSA, disaggregated serving and its
+Pareto sweep, training envs, file-env; 78 folded / 133 exempt, TESTS
+189). All seven folded suites were verified standalone before wrapping;
+none needed pytest shims.
+v5.263 (2026-11-10): six more sidecar suites folded into the mandated
+daily gate (T88 calibration board, T85 cost-per-completed-task, zh-TW
+data quality, v5.30 chat session, agent-workflow plugin, decision-head
+integration; 67 folded / 144 exempt). The fold surfaced and fixed two
+Windows platform bugs: the pinned provenance digests were LF-computed
+so CRLF worktrees faked "input drifted" (new sha256_text_file helper,
+LF-normalized, text artifacts only — the .pt checkpoint digest stays
+byte-exact), and build_board keyed inputs with platform path
+separators (now as_posix).
+v5.260 (2026-11-09): six more sidecar suites folded into the mandated
+daily gate (T33 grounding oracles, T27 typed decision primitives, T36
+copy curriculum, DPO trainer oracles, learned decision head,
+first-k-dense MoE layout; 57 folded / 154 exempt).
+v5.258 (2026-11-08): five more sidecar suites folded into the mandated
+daily gate (oracle-answer guard, tri-mode think + experience store,
+thinking budget, three-modes oracles, skill-docs validator; 49 folded /
+162 exempt).
+v5.255 (2026-11-07): four more sidecar suites folded into the mandated
+daily gate (checkpoint merging incl. the merge_checkpoints CLI, the MHC
+stack and its Sinkhorn variant, byte-level BPE; 41 folded / 170
+exempt).
 v5.251 (2026-11-06): four more sidecar suites folded into the mandated
 daily gate (teacher licence audit, pretrain pilot, review regressions,
 cloudflare bundles; 34 folded / 176 exempt after merging upstream's

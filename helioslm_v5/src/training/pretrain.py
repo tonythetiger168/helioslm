@@ -161,30 +161,53 @@ class TokenShard:
     def __init__(self, path, dtype="uint16"):
         self.data = np.memmap(path, dtype=TOKEN_DTYPES[dtype], mode="r")
 
+    def close(self):
+        """Release the memmap so the shard file can be deleted or moved
+        on Windows (an open mmap locks the file there). Idempotent.
+        Reading a closed shard raises, loudly."""
+        data = getattr(self, "data", None)
+        if data is not None:
+            data._mmap.close()
+            self.data = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def _open(self):
+        if self.data is None:
+            raise RuntimeError("shard is closed")
+        return self.data
+
     def __len__(self):
-        return len(self.data)
+        return len(self._open())
 
     def batch(self, batch, seq, micro_step, seed):
         """Random windows; positions depend only on (seed, micro_step)."""
-        if len(self.data) < seq + 2:
-            raise ValueError(f"shard has {len(self.data)} tokens, needs "
+        data = self._open()
+        if len(data) < seq + 2:
+            raise ValueError(f"shard has {len(data)} tokens, needs "
                              f"more than seq + 1 = {seq + 1}")
         starts = self._starts(batch, seq, micro_step, seed)
-        w = np.stack([self.data[s:s + seq + 1] for s in starts]).astype(np.int64)
+        w = np.stack([data[s:s + seq + 1] for s in starts]).astype(np.int64)
         w = torch.from_numpy(w)
         return w[:, :-1], w[:, 1:]
 
     def _starts(self, batch, seq, micro_step, seed):
         gen = torch.Generator().manual_seed(seed * 1_000_003 + micro_step)
-        return torch.randint(0, len(self.data) - seq - 1, (batch,),
+        return torch.randint(0, len(self._open()) - seq - 1, (batch,),
                              generator=gen).tolist()
 
     def eval_windows(self, seq, max_windows):
         """Consecutive, non-overlapping windows from the start (fixed)."""
-        n = min(max_windows, (len(self.data) - 1) // seq)
+        data = self._open()
+        n = min(max_windows, (len(data) - 1) // seq)
         for i in range(n):
             w = torch.from_numpy(
-                self.data[i * seq:i * seq + seq + 1].astype(np.int64))
+                data[i * seq:i * seq + seq + 1].astype(np.int64))
             yield w[:-1].unsqueeze(0), w[1:].unsqueeze(0)
 
 
@@ -199,11 +222,26 @@ class KDShard(TokenShard):
         from .logit_kd import load_targets
         path = Path(path)
         self.kd_idx, self.kd_p = load_targets(kd_dir or path.parent, path.stem)
+        n_tokens = len(self.data)
         for a in (self.kd_idx, self.kd_p):
-            if len(a) != len(self.data) or a.shape != self.kd_idx.shape:
-                raise ValueError(f"target arrays {self.kd_idx.shape} / "
-                                 f"{self.kd_p.shape} for {len(self.data)} "
-                                 "tokens")
+            if len(a) != n_tokens or a.shape != self.kd_idx.shape:
+                idx_shape, p_shape = self.kd_idx.shape, self.kd_p.shape
+                # release the three memmaps before refusing, or the
+                # files stay locked on Windows (2026-12-02 triage)
+                self.close()
+                raise ValueError(f"target arrays {idx_shape} / "
+                                 f"{p_shape} for {n_tokens} tokens")
+
+    def close(self):
+        """Release the token memmap and the two target memmaps (all three
+        lock their files on Windows). Idempotent, like TokenShard.close."""
+        for name in ("kd_idx", "kd_p"):
+            a = getattr(self, name, None)
+            if a is not None:
+                if getattr(a, "_mmap", None) is not None:
+                    a._mmap.close()
+                setattr(self, name, None)
+        super().close()
 
     def batch(self, batch, seq, micro_step, seed):
         x, y = super().batch(batch, seq, micro_step, seed)
@@ -466,7 +504,7 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     step = 0
     ckpt = out / "ckpt.pt"
     if ckpt.exists():
-        state = torch.load(ckpt, map_location=device, weights_only=False)
+        state = torch.load(ckpt, map_location=device, weights_only=True)
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
         step = state["step"]
@@ -478,7 +516,7 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
                     if ln and json.loads(ln)["step"] <= step]
             lp.write_text("".join(ln + "\n" for ln in keep))
     elif init_from is not None:
-        state = torch.load(init_from, map_location=device, weights_only=False)
+        state = torch.load(init_from, map_location=device, weights_only=True)
         model.load_state_dict(state["model"] if "model" in state else state)
         log(f"initialised from {init_from}")
     params = count_params(model)

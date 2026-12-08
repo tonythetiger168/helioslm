@@ -283,18 +283,26 @@ def test_kd_shard_rows():
     from helioslm_v5.src.training.pretrain import KDShard, TokenShard
     with tempfile.TemporaryDirectory() as d:
         _kd_shard(d)
+        # hold and close() every shard: an open memmap locks its file on
+        # Windows, so the TemporaryDirectory teardown must not race the
+        # garbage collector (WinError 32, triaged 2026-12-02)
         sh = KDShard(Path(d) / "train.bin")
-        x, y, m, idx, p = sh.batch(3, 16, 5, 0)
-        x0, y0 = TokenShard(Path(d) / "train.bin").batch(3, 16, 5, 0)
-        assert x.equal(x0) and y.equal(y0) and m.sum() == 48
-        assert idx.shape == (3, 16, 2) and p.shape == (3, 16, 2)
-        # the second candidate is the true next token y
-        assert idx[..., 1].equal(y) and (idx[..., 0] == 7).all()
+        sh0 = TokenShard(Path(d) / "train.bin")
+        try:
+            x, y, m, idx, p = sh.batch(3, 16, 5, 0)
+            x0, y0 = sh0.batch(3, 16, 5, 0)
+            assert x.equal(x0) and y.equal(y0) and m.sum() == 48
+            assert idx.shape == (3, 16, 2) and p.shape == (3, 16, 2)
+            # the second candidate is the true next token y
+            assert idx[..., 1].equal(y) and (idx[..., 0] == 7).all()
+        finally:
+            sh.close()
+            sh0.close()
         np.save(Path(d) / "train.kd_p.npy", np.zeros((5, 2), np.float16))
         try:
             KDShard(Path(d) / "train.bin")
         except ValueError:
-            pass
+            pass              # __init__ released its own memmaps
         else:
             raise AssertionError("row count mismatch accepted")
     print("PASS test_kd_shard_rows")
@@ -313,40 +321,51 @@ def test_pretrain_kd():
                                                    pretrain)
     with tempfile.TemporaryDirectory() as d:
         _kd_shard(d)
+        # close() every shard before the tempdir teardown: open memmaps
+        # lock their files on Windows (WinError 32, triaged 2026-12-02)
         kd = KDShard(Path(d) / "train.bin")
         plain = TokenShard(Path(d) / "train.bin")
         val = TokenShard(Path(d) / "val.bin")
-        kw = dict(steps=3, batch=4, seq=16, lr=3e-3, warmup=1,
-                  eval_every=3, eval_windows=2, ckpt_every=100,
-                  log=lambda *_: None)
-        pretrain(_cfg(), plain, val, Path(d) / "a", **kw)
-        pretrain(_cfg(), kd, val, Path(d) / "b", kd_alpha=0.0, **kw)
-        la = [json.loads(x) for x in
-              (Path(d) / "a" / "log.jsonl").read_text().splitlines()]
-        lb = [json.loads(x) for x in
-              (Path(d) / "b" / "log.jsonl").read_text().splitlines()]
-        assert all("kd_loss" in r for r in lb)
-        for ra, rb in zip(la, lb):
-            assert abs(ra["train_loss"] - rb["train_loss"]) < 1e-4, (ra, rb)
-        kw.update(steps=40, eval_every=40, lr=1e-2)
-        pretrain(_cfg(), kd, val, Path(d) / "c", kd_alpha=1.0, **kw)
-        lc = [json.loads(x) for x in
-              (Path(d) / "c" / "log.jsonl").read_text().splitlines()]
-        assert lc[-1]["kd_loss"] < lc[0]["kd_loss"] - 0.5, (lc[0], lc[-1])
-        model = HeliosLMv5(_cfg())
-        state = torch.load(Path(d) / "c" / "ckpt.pt", weights_only=False)
-        model.load_state_dict(state["model"])
-        model.eval()
-        x, *_ = kd.batch(4, 16, 99, 1)
-        with torch.no_grad():
-            probs = torch.softmax(model(x)[0].float(), -1)[..., 7]
-        assert probs.mean() > 0.3, probs.mean()   # teacher's favourite
         try:
-            pretrain(_cfg(), kd, val, Path(d) / "e", kd_alpha=1.5, **kw)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("kd_alpha 1.5 accepted")
+            kw = dict(steps=3, batch=4, seq=16, lr=3e-3, warmup=1,
+                      eval_every=3, eval_windows=2, ckpt_every=100,
+                      log=lambda *_: None)
+            pretrain(_cfg(), plain, val, Path(d) / "a", **kw)
+            pretrain(_cfg(), kd, val, Path(d) / "b", kd_alpha=0.0, **kw)
+            la = [json.loads(x) for x in
+                  (Path(d) / "a" / "log.jsonl").read_text().splitlines()]
+            lb = [json.loads(x) for x in
+                  (Path(d) / "b" / "log.jsonl").read_text().splitlines()]
+            assert all("kd_loss" in r for r in lb)
+            for ra, rb in zip(la, lb):
+                assert abs(ra["train_loss"] - rb["train_loss"]) < 1e-4, \
+                    (ra, rb)
+            kw.update(steps=40, eval_every=40, lr=1e-2)
+            pretrain(_cfg(), kd, val, Path(d) / "c", kd_alpha=1.0, **kw)
+            lc = [json.loads(x) for x in
+                  (Path(d) / "c" / "log.jsonl").read_text().splitlines()]
+            assert lc[-1]["kd_loss"] < lc[0]["kd_loss"] - 0.5, \
+                (lc[0], lc[-1])
+            model = HeliosLMv5(_cfg())
+            state = torch.load(Path(d) / "c" / "ckpt.pt",
+                               weights_only=False)
+            model.load_state_dict(state["model"])
+            model.eval()
+            x, *_ = kd.batch(4, 16, 99, 1)
+            with torch.no_grad():
+                probs = torch.softmax(model(x)[0].float(), -1)[..., 7]
+            assert probs.mean() > 0.3, probs.mean()   # teacher favourite
+            try:
+                pretrain(_cfg(), kd, val, Path(d) / "e", kd_alpha=1.5,
+                         **kw)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("kd_alpha 1.5 accepted")
+        finally:
+            kd.close()
+            plain.close()
+            val.close()
     print("PASS test_pretrain_kd")
 
 

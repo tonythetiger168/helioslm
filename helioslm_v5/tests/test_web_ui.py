@@ -53,6 +53,40 @@ def test_media_routes_stay_inside_media_dir(tmp_path):
         ui._MEDIA_DIR = old
 
 
+def test_v1_binds_loopback_and_rejects_foreign_host_and_origin():
+    """The archived v1 UI bound 0.0.0.0 and had none of v2's Host/Origin
+    checks, so any LAN host or cross-site page could POST /chat."""
+    import inspect
+    import urllib.error
+    import harness.web_ui as ui
+    src = inspect.getsource(ui.main)
+    assert '"127.0.0.1"' in src and '"0.0.0.0"' not in src
+    HarnessHandler.ctx = _boot_context("full")
+    server = HTTPServer(("127.0.0.1", 0), HarnessHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        assert urllib.request.urlopen(base + "/chat", timeout=5).status == 200
+        n_before = len(HarnessHandler.ctx.effects)
+        bad = [urllib.request.Request(base + "/chat",
+                                      headers={"Host": "evil.example"}),
+               urllib.request.Request(
+                   base + "/chat", data=b'{"message": "hi"}', method="POST",
+                   headers={"Content-Type": "text/plain",
+                            "Origin": "https://evil.example"})]
+        for req in bad:
+            try:
+                urllib.request.urlopen(req, timeout=5)
+                raise AssertionError("request was accepted: %s" % req.headers)
+            except urllib.error.HTTPError as e:
+                assert e.code == 403
+        assert len(HarnessHandler.ctx.effects) == n_before
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 if __name__ == "__main__":
     test_three_pane_html()
     print("UI v2 test done")

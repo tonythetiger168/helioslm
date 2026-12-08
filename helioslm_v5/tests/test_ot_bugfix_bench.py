@@ -164,6 +164,18 @@ def test_summarize_groups():
     assert s["bugfix"]["pass"] == 0.5 and s["complete/unseen"]["pass"] == 0.5
     assert s["op:cond"] == {"n": 1, "pass": 0.0, "synth": 0.0}
 
+    failed = {"pass": False, "synth": False}
+    for results in ({"a": res["a"]},
+                    {"a": res["a"], "b": []},
+                    {"a": res["a"], "b": [failed], "c": [failed]}):
+        partial = ob.summarize(tasks, results)
+        assert partial["all"] == {"n": 3, "pass": 0.3333, "synth": 0.3333}
+        for group in ("unseen", "complete", "complete/unseen", "op:assign"):
+            assert partial[group] == {"n": 2 if group == "unseen" else 1,
+                                      "pass": 0.0, "synth": 0.0}
+    assert ob.summarize(tasks, {})["all"] == {"n": 3, "pass": 0.0, "synth": 0.0}
+    assert ob.summarize([], {}) == {}
+
 
 def test_build_and_score_with_tools():
     """End to end on a one-file toy IP (needs yosys + sv2v + git)."""
@@ -220,3 +232,71 @@ def test_edit_pairs_exclude_eval_ips():
     assert files["a/x.v"].strip() == TOY.strip() and files["a/y.v"] == "// y\n"
     other = ob.edit_pairs(files, source="stack")
     assert other and "open-source `a` IP" in other[0]["prompt"]
+
+    # Exercise the CLI path that renames packed files before creating pairs.
+    from argparse import Namespace
+    from unittest.mock import patch
+    from examples import ot_bugfix_run
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        packed = root / "packed.jsonl"
+        output = root / "pairs.jsonl"
+        packed_files = {
+            "fork/copied.sv": TOY,
+            "other/clean.sv": TOY.replace("toy_cnt", "clean_cnt"),
+        }
+        packed.write_text(json.dumps({"text": hp.pack(
+            "fork", list(packed_files), packed_files)}), encoding="utf-8")
+        args = Namespace(tasks=None, ot=None, docs=[packed], out=output,
+                         per_file=2, seed=0, max_records=100)
+        with patch.object(ot_bugfix_run, "read_tasks", return_value=tasks), \
+             patch.object(ob, "checkout"), \
+             patch.object(ob, "repo_texts", return_value=texts):
+            ot_bugfix_run.cmd_pairs(args)
+        written = [json.loads(line) for line in output.read_text().splitlines()]
+        assert any(row["path"].endswith("other/clean.sv") for row in written)
+        assert not any(row["path"].endswith("fork/copied.sv") for row in written)
+
+
+def test_fail_type_v5265():
+    """v5.265: failure stage from new ``fail`` keys and from old score files."""
+    assert ob.fail_type({"pass": True, "synth": True, "error": None}) is None
+    assert ob.fail_type({"pass": False, "fail": "synth"}) == "synth"
+    old = [({"pass": False, "synth": False, "error": "no module in answer"}, "no_module"),
+           ({"pass": False, "synth": False, "error": "sv2v: error, called at src/Convert/Scoper.hs"}, "convert"),
+           ({"pass": False, "synth": False, "error": "lint: ERROR: syntax"}, "synth"),
+           ({"pass": False, "synth": True, "error": "ERROR: Found 3 unproven $equiv cells"}, "not_equivalent"),
+           ({"pass": False, "synth": False, "error": "gold conversion failed"}, "gold")]
+    for res, want in old:
+        assert ob.fail_type(res) == want, (res, want)
+    assert set(w for _, w in old) == set(ob.FAIL_TYPES)
+
+
+def test_report_csv_v5265():
+    """v5.265 ``report``: one CSV row per task, per-model pass/fail/seconds."""
+    sys.path.insert(0, str(ROOT / "examples"))
+    import ot_bugfix_run as run
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        tasks = [{"id": "a", "ip": "x", "kind": "bugfix", "split": "seen", "op": "reset"},
+                 {"id": "b", "ip": "y", "kind": "complete", "split": "unseen", "op": "assign"},
+                 {"id": "c", "ip": "y", "kind": "complete", "split": "unseen", "op": "assign"}]
+        (d / "t.jsonl").write_text("\n".join(json.dumps(t) for t in tasks))
+        (d / "m.json").write_text(json.dumps({"results": {
+            "a": [{"pass": True, "synth": True, "error": None, "seconds": 1.5}],
+            "b": [{"pass": False, "synth": False, "error": "sv2v: error"}]}}))
+        run.main(["report", "--tasks", str(d / "t.jsonl"), "--scores", str(d / "m.json"),
+                  "--out", str(d / "r.csv")])
+        rows = (d / "r.csv").read_text().splitlines()
+        assert rows[0].startswith("id,ip,kind,split,op,m:pass,m:fail,m:seconds")
+        assert rows[1].startswith("a,x,bugfix,seen,reset,1,,1.5")
+        assert rows[2].startswith("b,y,complete,unseen,assign,0,convert,")
+        assert rows[3].startswith("c,y,complete,unseen,assign,0,missing,")
+        assert len(rows) == 4
+        results = {"b": [{"pass": False, "error": "sv2v: x"}], "c": []}
+        assert run.fail_counts(tasks, results) == {
+            "all": {"convert": 1, "missing": 2},
+            "bugfix": {"missing": 1},
+            "complete": {"convert": 1, "missing": 1},
+        }

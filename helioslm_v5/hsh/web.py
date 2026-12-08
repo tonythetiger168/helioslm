@@ -87,8 +87,8 @@ def demo_reply(request, index):
         listing = "\n".join(f"- `{f}`" for f in files[:20]) or "- (nothing)"
         noun = "file" if len(files) == 1 else "files"
         return {"content": f"The workspace has **{len(files)}** {noun} at the top level:\n\n"
-                           f"{listing}\n\nThis is the demo model. Set `DEEPSEEK_API_KEY` "
-                           "(or start with `--openai-base`) to talk to a real model.",
+                           f"{listing}\n\nThis is the demo model. Start with `--openai-base` "
+                           "(llama.cpp, vLLM, SGLang) to talk to a real model.",
                 "reasoning": "I listed the workspace before answering."}
     names = {t["name"] for t in request["header"].get("tools") or []}
     text = last.get("content", "") if last.get("role") == "user" else ""

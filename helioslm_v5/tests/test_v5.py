@@ -46,6 +46,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from helioslm_v5.tests import (  # noqa: E402
+    case_agentic_adapters,
+    case_agentic_distill,
+    case_agentic_index,
     case_audio_vision,
     case_dualpipe,
     case_engine,
@@ -57,8 +60,11 @@ from helioslm_v5.tests import (  # noqa: E402
     case_model_mtp,
     case_moe,
     case_muon,
+    case_outcome_calibration,
     case_quant,
     case_quant_fused,
+    case_review_closure,
+    case_review_folds,
     case_rope_cache,
     case_security,
     case_serving,
@@ -202,6 +208,7 @@ TESTS = [
     # fails the daily suite loudly until registered. See CHANGELOG v5.155.
     case_upstream_suites.test_zhtw_corpus_suite,
     case_upstream_suites.test_api_accounting_suite,
+    case_upstream_suites.test_eval_comparison_suite,
     # limitations round (2026-10-26): the v5.106/v5.149 MoE dispatch
     # acceptance pins lived only in a pytest sidecar the daily gate never
     # ran; the wrapper folds them in (drift-guarded), and the case_moe
@@ -279,7 +286,7 @@ TESTS = [
     # Worker launch env: pure file parse, folded the day it landed.
     # test_openai_stream_smoke stays exempt (binds a port).
     case_upstream_suites.test_worker_launch_env_suite,
-    # v1.0 prune-ladder pod script (v5.255), folded the day it landed.
+    # v1.0 prune-ladder pod script (v5.292), folded the day it landed.
     case_upstream_suites.test_v1_prune_ladder_pod_suite,
     # Mac MLX download zips (v5.245), folded the day it landed.
     case_upstream_suites.test_mlx_mac_suite,
@@ -303,6 +310,249 @@ TESTS = [
     case_upstream_suites.test_hub_suite,
     case_upstream_suites.test_ruler_lite_suite,
     case_upstream_suites.test_review_fixes_suite,
+    # daily-maintenance round (2026-11-07, v5.255): checkpoint merging
+    # (incl. the merge_checkpoints CLI), the MHC stack and its Sinkhorn
+    # variant, and the byte-level BPE tokenizer. All plain functions:
+    # no pytest import, no fixtures, no sockets, no CUDA.
+    case_upstream_suites.test_merge_suite,
+    case_upstream_suites.test_mhc_suite,
+    case_upstream_suites.test_mhc_sinkhorn_suite,
+    case_upstream_suites.test_bpe_suite,
+    # limitations round (2026-11-07): prefix-pool chained keys, the
+    # pool-ledger oracles, and the stop-decision calibration metrics.
+    case_upstream_suites.test_prefix_pool_chained_suite,
+    case_upstream_suites.test_pool_ledger_suite,
+    case_upstream_suites.test_stop_calibration_suite,
+    # daily-maintenance round (2026-11-08, v5.258): oracle-answer guard,
+    # tri-mode think parser + experience store, thinking-budget state
+    # machine, three-modes report oracles, skill-docs validator. All
+    # plain functions: no pytest, no fixtures, no sockets, no CUDA.
+    case_upstream_suites.test_oracle_guard_suite,
+    case_upstream_suites.test_think_suite,
+    case_upstream_suites.test_thinking_budget_suite,
+    case_upstream_suites.test_three_modes_suite,
+    case_upstream_suites.test_skill_docs_suite,
+    # limitations round (2026-11-08): T142/T166 tier packaging (incl.
+    # GGUF exports, CLI subprocesses, imatrix / draft / KV-cache pins)
+    # and the Plan E5 pre-registered evaluation oracles.
+    case_upstream_suites.test_package_tiers_suite,
+    case_upstream_suites.test_prereg_suite,
+    # daily-maintenance round (2026-11-09, v5.260): T33 grounding
+    # oracles, T27 decision primitives, T36 copy curriculum, DPO
+    # trainer, decision head, first-k-dense MoE layout. All plain
+    # zero-argument functions: no pytest, no fixtures, no sockets, no
+    # CUDA (32 sidecar functions total).
+    case_upstream_suites.test_grounding_suite,
+    case_upstream_suites.test_decision_suite,
+    case_upstream_suites.test_copy_curriculum_suite,
+    case_upstream_suites.test_dpo_suite,
+    case_upstream_suites.test_decision_head_suite,
+    case_upstream_suites.test_first_k_dense_suite,
+    # limitations round (2026-11-09): LFM2 gated short-conv pins,
+    # benchmark verification-tier registry, RLCD outcome loop, and the
+    # agent SFT data pipeline.
+    case_upstream_suites.test_gated_conv_suite,
+    case_upstream_suites.test_artifact_tiers_suite,
+    case_upstream_suites.test_decision_data_suite,
+    case_upstream_suites.test_finetune_data_suite,
+    # daily-maintenance round (2026-11-10, v5.263): T88 calibration
+    # board, T85 cost-per-task, zh-TW data quality, v5.30 chat session,
+    # agent-workflow plugin, decision-head integration (31 sidecar
+    # functions). The fold surfaced and fixed two Windows platform bugs:
+    # LF-pinned provenance digests vs CRLF worktrees (sha256_text_file)
+    # and backslash input keys in build_board (now as_posix).
+    case_upstream_suites.test_calibration_board_suite,
+    case_upstream_suites.test_cost_per_task_suite,
+    case_upstream_suites.test_data_quality_suite,
+    case_upstream_suites.test_chat_suite,
+    case_upstream_suites.test_agent_workflow_suite,
+    case_upstream_suites.test_decision_head_integration_suite,
+    # limitations round (2026-11-10): abstention rewards, base-gap eval,
+    # n-gram decontamination, teacher-answer filtering.
+    case_upstream_suites.test_abstain_suite,
+    case_upstream_suites.test_base_gap_suite,
+    case_upstream_suites.test_decontam_suite,
+    case_upstream_suites.test_distill_filter_suite,
+    # daily-maintenance round (2026-11-11, v5.264): T21 chat-tuned
+    # summary, CSA (7 pins incl. committed A/B slice), T11 DSA oracle,
+    # T13 disagg module, T18 disagg Pareto, multi-env oracles, file
+    # long-horizon env. All plain zero-argument functions: no pytest,
+    # no fixtures, no sockets, no CUDA (22 sidecar functions total).
+    case_upstream_suites.test_chat_tuned_suite,
+    case_upstream_suites.test_csa_suite,
+    case_upstream_suites.test_dsa_suite,
+    case_upstream_suites.test_disagg_suite,
+    case_upstream_suites.test_disagg_pareto_suite,
+    case_upstream_suites.test_envs_suite,
+    case_upstream_suites.test_file_env_suite,
+    # v5.268 own 0.3B base: JAX pretraining path (numpy parts always,
+    # jax parts where jax is installed)
+    case_upstream_suites.test_jax_pretrain_suite,
+    # limitations round (2026-11-11): T145 chunked-CE pins and T130 CPT
+    # plan/cost/mixture/prereg pins. Pytest shims in the sidecars;
+    # parametrized rows iterated by the wrappers (12 sidecar functions
+    # total).
+    case_upstream_suites.test_cpt_chunked_ce_suite,
+    case_upstream_suites.test_cpt_plan_suite,
+    # daily-maintenance round (2026-11-14): agent harness, three-modes
+    # benchmark, GRPO length penalty, GRPO U1 and D4 agent-trajectory
+    # distillation. The first four are plain zero-argument functions;
+    # test_distill_agent carries the in-file raises shim and explicit
+    # UTF-8 JSONL reads (23 sidecar functions total).
+    case_upstream_suites.test_harness_suite,
+    case_upstream_suites.test_benchmark_suite,
+    case_upstream_suites.test_grpo_length_suite,
+    case_upstream_suites.test_grpo_u1_suite,
+    case_upstream_suites.test_distill_agent_suite,
+    # daily-maintenance round (2026-11-17): v5.23 agent layer, SWE task
+    # gates, SWE agent RL, tool-call recovery, deep harness wiring. All
+    # plain zero-argument functions: no pytest, no fixtures, no sockets,
+    # no CUDA (28 sidecar functions total).
+    case_upstream_suites.test_agent_suite,
+    case_upstream_suites.test_swe_bench_suite,
+    case_upstream_suites.test_swe_agent_rl_suite,
+    case_upstream_suites.test_tool_recovery_suite,
+    case_upstream_suites.test_harness_deep_suite,
+    # limitations round (2026-11-17): T140 fused chunked output head +
+    # CE, T134 route-B CPT pilot (mixture fetch/plan/write, train loop,
+    # gap table). In-file pytest shims; parametrized rows hoisted to
+    # module level and iterated by the wrappers (16 sidecar functions
+    # total).
+    case_upstream_suites.test_chunked_ce_suite,
+    case_upstream_suites.test_cpt_pilot_suite,
+    # daily-maintenance round (2026-11-21): T12 attn-res oracles,
+    # longctx needle probes, T39 grounded replay, T35 RLCD head,
+    # v5.42 mini-bench harness. All plain zero-argument functions —
+    # no pytest, no fixtures, no sockets, no CUDA (9 sidecar functions
+    # total).
+    case_upstream_suites.test_attn_res_suite,
+    case_upstream_suites.test_longctx_suite,
+    case_upstream_suites.test_grounded_replay_suite,
+    case_upstream_suites.test_rlcd_head_suite,
+    case_upstream_suites.test_mini_bench_suite,
+    # limitations round (2026-11-21): T117 16x CSA curriculum, T95
+    # round-3 compressor + relu2 option, D3 student SFT on teacher
+    # answers (in-file pytest shim; tmp_path via TemporaryDirectory;
+    # tokenizers CLI test self-skips). 11 sidecar functions total.
+    case_upstream_suites.test_csa_learned_16x_suite,
+    case_upstream_suites.test_csa_learned_r3_suite,
+    case_upstream_suites.test_distill_sft_suite,
+    # daily-maintenance round (2026-11-22): OS6 MoE config table, T121
+    # API-teacher distillation, T106 gpt-oss clamped SwiGLU. 14 sidecar
+    # functions total, ~5.6 s combined.
+    case_upstream_suites.test_moe_config_table_suite,
+    case_upstream_suites.test_api_distill_suite,
+    case_upstream_suites.test_clamped_swiglu_suite,
+    # Phase 3 Agentic Index: fixed weights, strict provenance,
+    # schema-fixture boundary and byte-for-byte CLI --check.
+    case_agentic_index.test_agentic_index_suite,
+    # limitations round (2026-11-22): T110 option matrix as a documented
+    # smoke subset (full 465-combo matrix stays in pytest), T40
+    # calibrated prefetcher at states=20 smoke sizes.
+    case_upstream_suites.test_option_matrix_suite,
+    case_upstream_suites.test_calibrated_prefetcher_suite,
+    # Native candidate rows -> reproducible component descriptors;
+    # scripted oracle/self-check artifacts remain ineligible.
+    case_agentic_adapters.test_agentic_adapters_suite,
+    # Route A: fresh, eval-disjoint four-protocol teacher trajectories;
+    # only verified, quality-filtered and decontaminated steps reach SFT.
+    case_agentic_distill.test_agentic_distill_suite,
+    # 2026-10-10 review-plan closure oracles: MLA vs HCA contrast,
+    # NVFP4 QAT end-to-end training, batched MTP acceptance telemetry,
+    # and true-parallel swarm delegate_all.
+    case_review_closure.test_review_closure_suite,
+    # review-plan closure (2026-11-23): the B1-1 IndexShare shared
+    # indexer, the B1-5 --mla-every sweep plumbing + bitwise gate, and
+    # the K3 block-order pins — the last review-plan mechanisms whose
+    # oracles sat in the EXEMPT backlog (wrappers in case_review_folds).
+    case_review_folds.test_indexer_share_suite,
+    case_review_folds.test_mla_every_suite,
+    case_review_folds.test_k3_block_suite,
+    # P2 (2026-11-23): verified-outcome confidence recalibration —
+    # the CALIBRATION.md shift gap (AUROC 0.545) attacked with the
+    # verified-decision signal instead of input-side OOD tricks.
+    case_outcome_calibration.test_outcome_calibration_suite,
+    # roadmap 2026Q4-v2 improvement 5 (2026-11-24): decode-strategy
+    # layer oracle (the use_mtp x thinking_budget exclusion moved to
+    # inference/decode_strategy.py; default path bit-identical).
+    case_upstream_suites.test_decode_strategy_suite,
+    # limitations round (2026-11-26): T137 KDA kimi-k3-style layer
+    # oracles (full fold, 12 parametrized cases, ~0.8 s) and the T17
+    # stage-B checkpoint eval (checkpoint uncommitted -> the loud-SKIP
+    # contract and the agent-stack import chain are what the gate pins).
+    case_upstream_suites.test_kda_k3_style_suite,
+    case_upstream_suites.test_v5_stage_b_suite,
+    # daily-maintenance round (2026-11-27): four more zero-flag sidecars
+    # folded — T30 calibrated router, T93/T94 learned CSA compressors and
+    # the T23 KV-cache compressor (~24 s combined on CPU).
+    case_upstream_suites.test_calibrated_router_suite,
+    case_upstream_suites.test_csa_learned_suite,
+    case_upstream_suites.test_csa_learned_h64_suite,
+    case_upstream_suites.test_kv_compress_suite,
+    # limitations round (2026-11-27): T15 stage-A real-model oracles
+    # (attn-res bitwise gate, sparse_top_k decode oracle, toy-checkpoint
+    # agent-loop smoke) and the T34 task grammar table/env agreement.
+    case_upstream_suites.test_v5_stage_a_suite,
+    case_upstream_suites.test_task_grammar_suite,
+    # daily-maintenance round (2026-11-28): four harness-plugin smoke
+    # sidecars folded — T54 niche (MCP/tmux/everything), T56
+    # blender/omi, T57 benchmark+report, T61 voice/UI/drive
+    # (~3.2 s combined on CPU).
+    case_upstream_suites.test_v112_niche_suite,
+    case_upstream_suites.test_v114_blender_omi_suite,
+    case_upstream_suites.test_v115_benchmark_suite,
+    case_upstream_suites.test_v119_voice_ui_drive_suite,
+    # limitations round (2026-11-28): T48 code-sandbox plugin and T59
+    # leader-worker swarm plugin smoke oracles (~0.06 s combined).
+    case_upstream_suites.test_v16_code_suite,
+    case_upstream_suites.test_v117_swarm_suite,
+    # daily-maintenance round (2026-11-29): four more harness-plugin
+    # sidecars folded — T51 common batch 1, T55 video/audio, T60
+    # robot/SLAM/vision, T63 science plugins (~12.2 s cold combined).
+    # test_v14_qwen stays EXEMPT per the 2026-11-28 triage (real 0.6B
+    # load on hosts with a qwen/ checkout; pure loud-SKIP otherwise).
+    case_upstream_suites.test_v19_common_suite,
+    case_upstream_suites.test_v113_media_suite,
+    case_upstream_suites.test_v118_robot_slam_vision_suite,
+    case_upstream_suites.test_v121_science_suite,
+    # daily-maintenance round (2026-11-30): four more harness-plugin
+    # sidecars folded — T47 math augmentation, T53 office plugins,
+    # T62 DNA analysis, T64 crypto/cloud plugins (~7 s cold combined).
+    case_upstream_suites.test_v15_math_suite,
+    case_upstream_suites.test_v111_office_suite,
+    case_upstream_suites.test_v120_dna_suite,
+    case_upstream_suites.test_v122_crypto_cloud_suite,
+    # limitations round (2026-11-30): T58 robot control (mock mode +
+    # TrustGate gating) and T49 IC design/verification plugins
+    # (~8 s cold combined, no fixtures, no network).
+    case_upstream_suites.test_v116_robot_suite,
+    case_upstream_suites.test_v17_ic_suite,
+    # daily-maintenance round (2026-12-01): four more harness-plugin
+    # sidecars folded — T50 agent plugins, T51 extended plugins,
+    # T165 spatial plugin (stub server), T105 light MTP head
+    # (~10.5 s cold combined).
+    case_upstream_suites.test_v18_agent_plugins_suite,
+    case_upstream_suites.test_v19_extended_suite,
+    case_upstream_suites.test_v123_spatial_suite,
+    case_upstream_suites.test_mtp_light_suite,
+    # limitations round (2026-12-01): T109 cross-layer KV sharing and
+    # T116 quantile balancing MoE routing (~13 s cold combined, no
+    # fixtures, no network).
+    case_upstream_suites.test_kv_share_suite,
+    case_upstream_suites.test_quantile_balancing_suite,
+    # daily-maintenance round (2026-12-02): five more sidecars folded —
+    # T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer
+    # embeddings, v5.41 LM DecisionHead (~4.7 s cold combined).
+    case_upstream_suites.test_nope_temperature_suite,
+    case_upstream_suites.test_global_prope_kv_suite,
+    case_upstream_suites.test_mopd_suite,
+    case_upstream_suites.test_ple_suite,
+    case_upstream_suites.test_lm_decision_head_suite,
+    # limitations round (2026-12-02): T125 LB4 cross-tokenizer logit
+    # KD, folded with the TokenShard/KDShard memmap close() fix it
+    # needed on Windows (~5 s cold + one torch import).
+    case_upstream_suites.test_logit_kd_suite,
+    case_upstream_suites.test_local_artifact_tools_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
@@ -351,7 +601,14 @@ def main():
     for name, ok in RESULTS:
         if not ok:
             print(f"  FAILED: {name}")
-    sys.exit(0 if n_ok == len(RESULTS) == len(TESTS) else 1)
+    # v5.277 exit-code fix (2026-11-27): suite wrappers emit nested
+    # _pass rows, so a fully green run has len(RESULTS) > len(TESTS)
+    # (review_closure: 5 rows / 1 entry; agentic_adapters: 5 rows / 1
+    # entry via its four sub-suite calls — surplus +8 at TESTS=232).
+    # The old `n_ok == len(RESULTS) == len(TESTS)` chain therefore
+    # exited 1 even when every row passed. Require every recorded row
+    # green and at least one row per registered test instead.
+    sys.exit(0 if n_ok == len(RESULTS) >= len(TESTS) else 1)
 
 
 if __name__ == "__main__":

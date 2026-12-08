@@ -1,6 +1,6 @@
 # HeliosLM v5 Changelog
 
-## v5.255 (2026-11-07) - v1.0 prune ladder: E2B / E4B ceiling and four pruned sizes
+## v5.292 (2026-11-07) - v1.0 prune ladder: E2B / E4B ceiling and four pruned sizes
 
 The 2026-11-06 prune + KD pilot (E2B pruned to 0.58B effective, 238M KD
 tokens from E4B) scored at chance: TMMLU+ 24.8, tw_justice 21.7, C-Eval 27.0,
@@ -23,6 +23,790 @@ one A100):
   parses the script; its flags exist in the three tools; the ladder fits
   E2B; the mixture weights sum to 1; results are uploaded before the pod is
   removed; no token appears in the script.
+
+## v5.291 (2026-12-07) - offline paired evaluation comparison audit
+
+- Add `eval/eval_comparison.py` and `examples/analyze_eval_comparison.py`:
+  validate declared provenance, generation settings and paired attempt coverage
+  before reporting a comparison. Differences need explicit controls; equal-budget
+  comparisons cannot waive a changed output cap. Missing grades block comparison;
+  empty/error attempts are failures, while truncated/repeated attempts retain their
+  grades and remain in the denominator. Missing token/repetition observations stay
+  unknown. Schema fixtures never yield correctness scores.
+- Document schema, exit codes and evidence limits in `docs/EVAL_COMPARISON.md`.
+  Add 18 dependency-free unittest cases and fold their exact method set into the
+  daily registry as well as pytest. No model quality or speed gain is claimed;
+  this audits saved declarations and outcomes, not actual weights or settings.
+
+## v5.290 (2026-12-04) - one-click "Publish release" workflow (release-v5.287)
+
+Release tooling only; no model or runtime change.
+
+- `.github/workflows/publish-release.yml` (manual, `workflow_dispatch`,
+  input `version`): verifies `release/v<version>/SHA256SUMS.txt` against
+  its ML-DSA-65 signature and the published public key, checks every
+  SHA-256, then runs `gh release create release-v<version>` at the commit
+  in `release/v<version>/COMMIT` with `RELEASE_NOTES.md` as the notes and
+  the wheel, sdist, `SHA256SUMS.txt` and the `.mldsa65.sig` as assets.
+  It refuses to publish if any check fails.
+- `release/v5.287/`: the signed files built from `4e791ca` (the v5.287
+  merge) with `scripts/build_release.py --sign-key`. No private key.
+- Tests: `test_build_release.test_committed_release_files_verify`
+  (signature, every checksum, a full commit SHA, no key file).
+
+## v5.289 (2026-12-03) - harness SFT: generated Python bug-fix trajectories (swe_gen)
+
+New `helioslm_v5/eval/swe_gen.py` builds small Python repositories with
+one bug each (10 families: inclusive ranges, `>` vs `>=`, case-insensitive
+lookup, stripping and dropping empty items, empty-list mean, clamping,
+float percentage, upper-case vowels, `n == 0` slices, upper-case
+initials), worded like the `swe_bench` tasks but never equal to any of
+its 20 evaluation tasks. Each scripted trajectory reads the code, runs
+the visible test, rewrites the whole file with a quoted heredoc
+(`cat > mod.py <<'EOF'`), re-runs the test, tries the issue's example
+with `python3 -c`, then says DONE. Every task is checked in a sandbox:
+the buggy repo fails the hidden test and the fixed one passes the
+visible and hidden tests. In half the tasks the visible test already
+reproduces the issue, so its first run fails; that step is marked
+`allow_fail` (history only, never a training target).
+Buggy and fixed files always differ in size so a cached `.pyc` cannot
+hide the rewrite.
+`build_dataset(n_swe_gen=N)` adds these as `term_bench` protocol rows;
+the default `n_swe_gen=0` leaves the existing byte stream unchanged.
+Test: `case_harness_sft_data.test_swe_gen_rewrite_trajectories`.
+
+## v5.288 (2026-12-03) - term_bench: binary command output no longer crashes a run
+
+`term_bench.run_command` decoded the sandbox's stdout/stderr as strict
+UTF-8, so a model that ran `cat` on a binary file (here an archive in
+term/09) raised `UnicodeDecodeError` and aborted the whole Agentic Index
+run. Output is now decoded with `errors="replace"` (bad bytes become
+U+FFFD); scoring and every other output are unchanged.
+The std_bench reference artifact is regenerated: only its recorded
+term_bench.py input hash changes, every gate is identical.
+`test_term_bench.test_sandbox_limits` checks a gzip-magic byte string.
+
+## v5.287 (2026-12-03) - HeliosLM V5 official release package
+
+Release tooling and docs; no model or runtime change.
+
+- `scripts/build_release.py --out dist/release` builds the release files
+  with setuptools' PEP 517 backend (needs setuptools>=77, checked):
+  `helioslm-<version>.tar.gz`, `helioslm-<version>-py3-none-any.whl`,
+  `RELEASE_NOTES.md` (the `## V<major>` section of `docs/RELEASES.md`)
+  and `SHA256SUMS.txt`. Release tags are `release-v<version>`; the plain
+  `v1.x` tags stay with the legacy plugin harness.
+- Post-quantum signing: `scripts/release_sign.py keygen|sign|verify`
+  (ML-DSA-65, FIPS 204, pure mode, empty context, via `cryptography>=48`).
+  `build_release.py --sign-key <pem>` signs `SHA256SUMS.txt` into
+  `SHA256SUMS.txt.mldsa65.sig` (armored base64, 3,309-byte signature).
+  Public key `docs/release-signing/helioslm-release-mldsa65.pub.pem`;
+  the private key is never in the repo (`RELEASE_KEY_PASSPHRASE`
+  encrypts it when set). `cryptography==51.0.0` added to
+  `requirements-test-extras.txt` so CI runs the signing tests.
+- `docs/RELEASES.md`: V5 release notes (contents, install, the preview
+  models that ship with it) and the V1–V4 prototype history from the
+  2026-09-12 root snapshot (removed in `8fbb9346`, not supported).
+- README: "Current release" section linking both; `docs/demo.gif` (was a
+  v5.27 capture) replaced by a model demo, new `docs/harness_demo.gif`.
+- `examples/chat_stream.py "<question>"`: stream one answer from a running
+  llama-server (standard library only); the model demo GIF renders this
+  request's recorded stream.
+- hsh web `--demo` model: its hint now points at `--openai-base` instead
+  of one provider's key variable.
+- Measured on CPU: sdist 457 files / wheel 430 files, no checkpoints,
+  PDFs or data files inside.
+- Tests: `test_build_release.py` (version source, notes section,
+  checksum lines, SSE parsing of `chat_stream.py`, ML-DSA-65 sign /
+  verify / tamper / wrong-key / encrypted-key, published public key).
+
+## v5.286 (2026-12-02) - multi-step term_bench training trajectories (generator v2)
+
+Harness SFT data only; no model or runtime change.
+
+The v5.284 run (10,000 generated one-command tasks, all 50 evaluation
+tasks held out) scored 0/50 on term_bench: 451 of 480 evaluation steps
+were invalid replies after step 1, and first commands reused the
+generator's small name pool instead of the names in the instruction.
+
+- `term_bench_gen.generate(..., version=2)`:
+  - File and directory names come from a large space (realistic stems,
+    stem+pseudo-word, random pseudo-words) instead of a 35-word pool.
+  - Each solution becomes a trajectory: read-only look (`ls`, `cat` or
+    `head` of the named files), the scripted command(s), a read-only
+    check of the produced files, then DONE. Prompts after step 1 carry
+    the real command output.
+  - About 25% of tasks first `cat` a one-letter misspelling of the input
+    file, get the real shell error, then `ls` and continue. The failing
+    step is marked `allow_fail`; it appears in later prompts' history but
+    is never a training target or a format drill.
+  - Measured on CPU: 2,000 tasks, 0 checker failures, 3 duplicates
+    rejected, >=115 per family, 465 recovery trajectories, 3-7 steps.
+- `version=1` (default) is unchanged; `build_dataset(...,
+  term_gen_version=2)` selects v2.
+- Tests: `case_harness_sft_data.test_term_bench_gen_v2_multistep`.
+
+## v5.285 (2026-12-02) - five more sidecar folds (T107/T108/T115/T128/DecisionHead)
+
+Daily-maintenance release. TESTS 256 -> 261; sidecar backlog 73 -> 68.
+
+Bookkeeping note: the 2026-12-01 limitations round (42298006, T109
+KV-sharing + T116 quantile-balancing folds plus the hsh_presets
+tempdir-teardown hardening, TESTS 254 -> 256) landed without a CHANGELOG
+entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-12-02, ~4.7 s
+combined):
+
+- test_nope_temperature (T107 Llama-4 NoPE attention temperature:
+  formula oracle, short-context bit-identity, active scaling paths).
+- test_global_prope_kv (T108 Gemma-4 p-RoPE + K=V on global attention
+  layers: defaults unchanged, K=V cache shapes, global-layers-only
+  scoping).
+- test_mopd (T115 multi-teacher on-policy distillation: reverse-KL
+  expected gradient, MOPD/TROPD/full-vocab/single-teacher probe
+  artifact, self-distillation is zero).
+- test_ple (T128 Gemma-3n/4 E2B per-layer embeddings: identity at
+  init, decode/token dependence, trains).
+- test_lm_decision_head (v5.41 LM-backed DecisionHead: gradients to
+  all heads, loud errors, NoUL learns a binary target).
+
+test_logit_kd was evaluated as a candidate and left EXEMPT: its
+checkpoint round-trip mmap (np.memmap train.bin) trips a Windows
+file-lock on tempdir teardown (WinError 32) — the same failure class
+as the hsh_presets teardown hardened on 2026-12-01; the memmap must be
+released before cleanup before it can fold.
+
+## v5.284 (2026-12-01) - procedural term_bench training tasks
+
+Harness SFT data only; no model or runtime change.
+
+- New `helioslm_v5/eval/term_bench_gen.py`: 17 task families (log
+  counting/filtering, CSV sums and max, sorting, renames, in-place
+  replace, head/tail, JSON and INI edits, cron step, off-by-one fix,
+  directory layout, e-mail extraction, word count) with randomized names,
+  data and phrasing. `generate(n, seed)` drops any task whose instruction
+  or (files, solution) signature matches a term_bench eval task, runs each
+  reference solution in the term_bench sandbox and keeps only tasks whose
+  checker passes. Measured on CPU: 2,000 tasks in ~14 s, 0 checker
+  failures, 13 duplicates rejected, >=108 tasks per family.
+- `harness_sft_data.build_dataset(heldout="all", n_term_gen=N)`: hold out
+  all 50 term_bench eval tasks and all scripted long_horizon scenarios,
+  and replay N generated tasks instead. Format drills draw from the
+  non-held-out pool plus the generated tasks. Default builds are
+  unchanged (T0, T2 and T2-clean manifests reproduce byte for byte).
+- Tests: `case_harness_sft_data` checks generated tasks are unique,
+  verified, deterministic and disjoint from the eval set, and that a
+  `heldout="all"` build contains no eval task id.
+
+## v5.283 (2026-12-01) - four more harness-plugin sidecar folds (T50/T51-ext/T165/T105)
+
+Daily-maintenance release. TESTS 250 -> 254; sidecar backlog 79 -> 75.
+
+Bookkeeping note: the 2026-11-30 limitations round (2eb6a26, T58
+robot-control + T49 IC-design folds, TESTS 248 -> 250) landed without a
+CHANGELOG entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-12-01, ~10.5 s
+combined):
+
+- test_v18_agent_plugins (T50 memory/terminal/fetch/filesystem/time
+  plugins, ~5.8 s, the gated-terminal arm dominating).
+- test_v19_extended (T51 sqlite/github/search/slack/excel plugins,
+  ~0.5 s; github/slack arms pin the no-token degradation path).
+- test_v123_spatial (T165 pano2world client against an in-process stub
+  server, ~3.1 s; no GPU, no pano2world checkout, no external network).
+- test_mtp_light (T105 MiMo-style light MTP head, ~1.1 s; pins default
+  style unchanged, light-style parameter delta, window mask oracle).
+
+test_toy_bpe and the test_kda_chunked / test_kda_subchunk pair were
+evaluated as candidates and left EXEMPT: they are pytest-shaped
+(parametrize / raises), and the gate runs no pytest shims.
+
+## v5.282 (2026-11-30) - harness SFT held-out split for clean T2 scoring
+
+`harness_sft_data.build_dataset(heldout=True)` keeps every 5th term_bench
+task (10 of 50, `heldout_term_ids()`) and the five scripted
+long_horizon SCENARIOS out of every training row, including the
+term_bench format drills. The default (`heldout=False`) still
+reproduces the T0 manifest (sha256 2dbceb15..., 99,134 rows).
+
+Why: the T3 run scored terminal and long_horizon on the same tasks the
+T0 rows replay, so those two scores measured recall of training tasks.
+With the split, the held-out tasks are a clean test set. The
+long_horizon variants share task families with three of the five
+scripted scenarios (different parameters), so that track is an
+in-family held-out, not a new-family one.
+
+Test: `case_harness_sft_data.test_heldout_split_excludes_eval_tasks`.
+
+## v5.281 (2026-11-30) - four more harness-plugin sidecar folds (T47/T53/T62/T64)
+
+Daily-maintenance release. TESTS 244 -> 248; sidecar backlog 85 -> 81.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-11-30, ~7 s combined,
+the T53 office round-trip writes dominating at ~4.0 s):
+
+- test_v15_math (T47 math augmentation plugins: numeric verify, math
+  workflow without/with scaffold).
+- test_v111_office (T53 office plugins: docx/xlsx/pptx round-trips
+  write real files, youtube stub).
+- test_v120_dna (T62 DNA analysis plugin: align, ops, PCR/restriction,
+  translate).
+- test_v122_crypto_cloud (T64 crypto / bench-v2 / cloud / math-v2
+  plugins).
+
+Upstream sync: #325 (docs-only) added `docs/EDGE_TRANSLATION_REQUEST.md`,
+a feature request for a translation edge model with a measured baseline;
+no code or version impact.
+
+## v5.280 (2026-11-29) - four more harness-plugin sidecar folds (T51/T55/T60/T63)
+
+Daily-maintenance release. TESTS 240 -> 244; sidecar backlog 89 -> 85.
+
+Bookkeeping note: the 2026-11-28 limitations round (0f39411, T48
+code-sandbox + T59 swarm folds, TESTS 238 -> 240) landed without a
+CHANGELOG entry; recorded here for the audit trail.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-11-29, ~12.2 s
+combined, the T51 local-search index build dominating):
+
+- test_v19_common (T51 common plugins batch 1: local search, sqlite,
+  template scaffold, web-search stub).
+- test_v113_media (T55 video/audio plugins; STT/TTS/video arms pass
+  loudly on the not-installed error path when backends are absent).
+- test_v118_robot_slam_vision (T60 multi-robot / SLAM / vision
+  plugins).
+- test_v121_science (T63 protein/chem/RL/hardware plugins).
+
+test_v14_qwen was evaluated as a candidate and left EXEMPT per the
+2026-11-28 triage: on hosts with a qwen/ checkout it loads a real 0.6B
+model (outside the gate's budget); without one it is a pure loud-SKIP
+that would pin nothing on CI.
+
+## v5.279 (2026-11-28) - web UI local checkpoint loading; v1 UI loopback-only
+
+- web_ui_v2 `LocalHeliosBackend` could never load a checkpoint: it
+  imported `HeliosLMv5Config` from `src.model_v5` (it lives in
+  `configs.config_v5`), put `helioslm_v5/` instead of the repo root on
+  `sys.path`, and read a `"model"` key the repo checkpoints do not have,
+  all hidden by a bare `except` plus `strict=False`. It now reads
+  `{"state_dict", "config_size"}` (a bare state dict is still accepted),
+  builds the matching config, loads with `strict=True`, and reports the
+  load error in the chat stream. The `qwen/config.json` candidate, which
+  was passed to `torch.load` and could never load, is dropped.
+- legacy/web_ui_v1 bound `0.0.0.0` with no Host/Origin checks, so any LAN
+  host or cross-site page could POST `/chat`. It now binds `127.0.0.1`
+  and applies the same checks as v2, shared in `harness/_origin.py`.
+- Tests: `test_local_backend_loads_small_checkpoint`,
+  `test_local_backend_reports_mismatched_checkpoint`,
+  `test_v1_binds_loopback_and_rejects_foreign_host_and_origin` (all three
+  fail on v5.278).
+
+## v5.278 (2026-11-28) - four harness-plugin sidecar folds (T54/T56/T57/T61)
+
+Daily-maintenance release. TESTS 234 -> 238; sidecar backlog 95 -> 91.
+
+Bookkeeping note: four merges landed on 2026-11-27 after v5.277 without
+a CHANGELOG entry or version bump; recording them here for the audit
+trail.
+
+- #320 Phase 3.5 T2 weak-track format drills for the harness SFT
+  builder.
+- #321 docs: T2 sizing corrected to one epoch = ~5,560 steps, single
+  run.
+- limitations round (a4f6427): test_v5_stage_a (T15 real-model
+  integration oracles) and test_task_grammar (T34) folded into the
+  daily gate, TESTS 232 -> 234.
+- #322 CI: std_bench reference artifact regenerated for the v5.277
+  term_bench.py sandbox-PATH change; check hardened against xdist
+  loads.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured on CPU 2026-11-28, ~3.2 s combined,
+the T57 benchmark pair dominating):
+
+- test_v112_niche (T54 niche harness plugins: MCP wizard, tmux,
+  everything-search; the tmux test self-skips loudly when tmux is
+  absent).
+- test_v114_blender_omi (T56 blender/omi harness plugins).
+- test_v115_benchmark (T57 benchmark + report harness plugins).
+- test_v119_voice_ui_drive (T61 voice dialog / terminal UI /
+  auto-drive harness plugins).
+
+## v5.277 (2026-11-27) - four more sidecar folds, gate exit-code fix, two Windows harness fixes
+
+Daily-maintenance release. Note on process: the 2026-11-26 working tree
+carried this same fold set plus these fixes under the v5.276 number and
+passed both gates locally, but a concurrent automation instance overwrote
+the tree before the commit, and upstream's own v5.276 (#319) landed
+instead. That work is re-applied here on top of #320, together with the
+concurrent instance's completed-but-uncommitted fold of
+test_kda_k3_style (T137) and test_v5_stage_b (T17), which this tree
+adopted and verified.
+
+Test folds (TESTS 228 -> 232; sidecar backlog 101 -> 97):
+
+- test_calibrated_router (T30), test_csa_learned (T93),
+  test_csa_learned_h64 (T94) and test_kv_compress (T23) moved from
+  EXEMPT to FOLDED in case_upstream_suites.py. All sixteen sidecar
+  tests are plain zero-fixture functions; each wrapper is a drift-guard
+  plus call-through. Measured wall-clock on CPU (2026-11-27): 19.5s /
+  4.7s / 2.4s / 0.2s respectively, ~27s combined.
+
+Fixes:
+
+- tests/test_v5.py main() exit code: suite wrappers emit nested _pass
+  rows, so a fully green run has len(RESULTS) > len(TESTS)
+  (review_closure 5 rows / 1 entry, agentic_adapters 5 rows / 1 entry;
+  surplus +8 at TESTS=232). The old
+  `n_ok == len(RESULTS) == len(TESTS)` chain exited 1 even when every
+  row passed. Now `n_ok == len(RESULTS) >= len(TESTS)`.
+- tests/case_tbench_adapter.py _task(): write fixture files with
+  write_bytes instead of write_text. Path.write_text(newline=None)
+  translates \n to \r\n on Windows, inflating task.toml from 238 to
+  255 bytes and breaking the byte-hash descriptor digests.
+- eval/term_bench.py _sandbox_path(): append the directory of
+  shutil.which("git") on Windows. The pinned minimal PATH covers Git
+  Bash's /usr/bin but git.exe lives in /mingw64/bin, so term/32 failed
+  with exit 127 ("bash: line 1: git: command not found"); observed
+  2026-11-26, re-verified 2026-11-27.
+
+## v5.276 (2026-11-26) - CHANGELOG catch-up for #296-#318 (agentic candidate run, Harbor contracts, T0 SFT data, CLAUDE.md)
+
+No code change in this release: it records the merges that landed after
+v5.275 without a CHANGELOG entry or a version bump (#311 is an issue,
+not a PR).
+
+- #296 agentic candidate-run results stay out of the public repo.
+- #297 README: version history lists the actual last five releases.
+- #302 Phase 3 trained-candidate run: mid_sft_v5.33 (360M BPE chat-SFT)
+  on the five agentic tracks, index 0.000000, with OOD analysis and a
+  grounded-chat control (docs/AGENTIC_MID_CANDIDATE.md).
+- #303 docs/ROADMAP_2026Q4_V2: improvement plan; v1 technical details
+  superseded, strategy unchanged.
+- #304 examples/k31_reference_run.py: external reference row through the
+  same five-track interfaces, per-call cost accounting, $1 abort, key
+  fingerprint only; labelled as an external measurement and never mixed
+  into our own Agentic Index.
+- #305 long_horizon policy prompt uses the compact tool-call form, so
+  strict-parser rejections no longer end every episode.
+- #306 deps: torch 2.14.1 -> 2.15.0, numpy 2.5.4 -> 2.5.5 (single pin).
+- #307 refactor: DecodeStrategy owns the use_mtp x thinking_budget
+  exclusion; generate() keeps a compatible facade, default path
+  bit-identical; four oracle sidecars folded into the daily gate.
+- #308 Route A offline four-protocol distillation pipeline with
+  eval-disjoint data, verified outcomes and decontam export gates.
+- #309 docs: Terminal-Bench Phase 2 feasibility and Harbor-native route.
+- #310 eval: pinned read-only Terminal-Bench 2.1 inventory (no native
+  execution or scoring).
+- #312 Harbor agent bridge core with isolation and native-inventory
+  gates (synthetic-tested).
+- #313 Harbor oracle / no-op smoke contracts (pinned task source,
+  no-credential, image-digest and hashed-artifact gates).
+- #314 stricter Harbor smoke contract gates (identity checks so a
+  numeric 0 cannot pass as empty, TrialResult identity fields required).
+- #315 Phase 2C decontamination ledger and result integration
+  (synthetic contracts).
+- #316 Phase 3.5 T0 harness-protocol SFT dataset builder, oracles wired
+  into the agentic adapter gate; generated datasets are kept out of the
+  repo.
+- #318 CLAUDE.md: PR, version, test-location and public-text rules.
+
+## v5.275 (2026-11-23) - CHANGELOG catch-up for #285-#294 (Agentic Index, calibration, review-plan closure)
+
+No code change in this release: it records ten merges that landed after
+v5.274 without a CHANGELOG entry or a version bump.
+
+- #285 ci: torch pin selects 2.15.0 on Python 3.15+, keeps 2.14.1 on
+  3.11/3.12.
+- #286 tests: the distill-SFT sidecar reports 7/7 executed cases when
+  the tokenizers-dependent CLI case runs and 6/7 when it skips.
+- 92a3749 limitations: option-matrix and calibrated-prefetcher sidecars
+  folded into the daily gate as documented smoke subsets (TESTS 218).
+- #287 eval: agentic-index/1 contract (fixed weights, component/source
+  provenance, deterministic --check; schema fixtures are not model
+  evidence).
+- #289 eval: native benchmark outputs (term_bench, swe_bench,
+  evaluate_policy, hdl-bench/1, tool-recovery-run/1) adapted into
+  agentic-component/1 descriptors with source-byte provenance; mismatched
+  or scripted shapes are hard failures (TESTS 219).
+- #290 review-plan closure: B1-2/B1-3/B1-4/B1-6 oracles
+  (case_review_closure.py, TESTS 220), docs/CALIBRATION.md and
+  docs/cost_per_verified_decision.md with their probes.
+- #291 case_review_folds.py runs the T76 IndexShare, T79 mla-every and
+  block-order sidecars daily (TESTS 223); docs/AGENTIC_BENCH.md.
+- #292 first measured five-component run of examples/agentic_candidate_run.py
+  on a toy candidate; adapter accepts integer evaluate_policy violation
+  counts.
+- #293 agent/outcome_calibration.py: OutcomeCalibrator rescales
+  confidence from oracle-verified outcomes (never changes answers);
+  case_outcome_calibration.py registered (TESTS 224).
+- #294 the three case_review_folds sidecars move from EXEMPT to FOLDED
+  in the registry (109 folded / 103 exempt, 212 files).
+
+## v5.274 (2026-11-22) - MoE config table / API distillation / clamped SwiGLU sidecars folded into the suite
+
+Daily-maintenance fold of three more sidecar suites into the mandated
+daily gate (TESTS 213 -> 216): test_moe_config_table (OS6: vendor
+reference rows within 4% of stated total parameters, closed-form expert
+counts, candidate search near 30B-A3B; 3 functions, ~0.0 s),
+test_api_distill (T121: top-k alignment oracles exact/renormalised,
+sparse_kd_loss value+gradient vs hand-written soft CE, verified-sample
+collection rate, simulated top-k API on a real model, committed 3-seed
+probe artifact; 5 functions, ~4.9 s) and test_clamped_swiglu (T106:
+gpt-oss clamped-SwiGLU — defaults unchanged, independent swiglu
+re-implementation oracle, activation bound [-42, 56], huge-limit SiLU
+reduction, cached-decode == full forward, validation loud errors; 6
+functions, ~0.7 s). All three are plain zero-argument functions — no
+pytest import, no fixtures, no sockets, no CUDA, no subprocess — each
+verified standalone on the 2026-11-22 tree before wrapping (combined
+~5.6 s, so the gate's budget is untouched). FOLDED 101 -> 104, EXEMPT
+111 -> 108, coverage guard still locks 212 files. TESTS baseline note:
+the previous release's "TESTS 212" predates upstream #287 (Agentic
+Index suite), which raised the gate to 213 before this fold.
+test_calibrated_prefetcher was triaged and stays EXEMPT for now: it
+passes standalone but needs ~47 s of real training loops in its
+stable/chaos arms, which would materially grow the mandated gate —
+same discipline as test_option_matrix (~157 s); both need slimmed
+smoke subsets before folding.
+
+Also fixed one upstream portability break found by this machine's gate:
+#287's case_agentic_index.py ran its CLI --check subprocess with
+text=True but no explicit codec, so on a cp950 Windows host the child's
+banner (0xE2 lead byte of a UTF-8 em-dash) crashed the reader thread
+with UnicodeDecodeError and checked.stdout came back None at
+returncode 0 (TypeError: argument of type 'NoneType' is not iterable).
+UTF-8 CI never saw it. Both subprocess.run calls now pass
+encoding="utf-8", errors="replace" — same explicit-UTF-8 precedent as
+the v5.269 JSONL reads. Quantified: repro shows rc=0, stdout=None,
+stderr='' with a UnicodeDecodeError in subprocess._readerthread; with
+the fix the suite passes all 4 oracles.
+
+## v5.273 (2026-11-21) - Attn-res / longctx / grounded-replay / RLCD / mini-bench sidecars folded into the suite
+
+Daily-maintenance fold of five more sidecar suites into the mandated
+daily gate (TESTS 204 -> 209): test_attn_res (T12 attention-residual
+mixer oracles; 1 function), test_longctx (needle-probe depth pins and
+seeded corpus determinism; 1), test_grounded_replay (T39: the recorded
+grounded trajectory re-verifies on a fresh GroundingGate, tampered
+observations caught; 2), test_rlcd_head (T35: the head recovers the
+right/wrong separation from outcomes alone while the model's own
+confidence claim stays pinned at ~0.9999, confident-wrong penalized;
+2) and test_mini_bench (v5.42 Phase 3.3: accuracy measured not
+assumed, task-schema loud errors, perfect-stub 10/10 with an exact
+per-benchmark split; 3). All five are plain zero-argument functions —
+no pytest import, no fixtures, no sockets, no CUDA, no subprocess —
+and each was verified standalone before wrapping (combined wall time
+~1.2 s, so the gate's budget is untouched). FOLDED 93 -> 98, EXEMPT
+119 -> 114, coverage guard still locks 212 files. test_option_matrix
+was triaged and stays EXEMPT for now: its pairwise matrix runs 465
+combos in ~157 s on this machine, which would materially grow the
+mandated gate — it needs a slimmed smoke subset before folding.
+
+## v5.272 (2026-11-21) - H4 reward audit, KL-anchored H4 RL, 50-task terminal eval
+
+Catch-up entry for #280, #281 and #282, which were merged without a
+version bump or CHANGELOG entry.
+
+#280: `helioslm_v5/eval/hdl_reward.py` treats the random-simulation
+reward as an auditable approximation: `simulate` takes a deterministic
+seed, `mutants` makes deterministic one-token mutants without touching
+comments or the module header, `formal_equiv` resolves survivors through
+a Yosys miter/SAT check (`True` proven equal, `False` counterexample,
+`None` unproven / tool failure), and `audit_task` classifies mutants as
+killed, equivalent, false-accept, unknown or invalid across seeds.
+`examples/hdl_rl_hf.py audit --formal` writes the pre-RL gate summary;
+`docs/HDL_BENCH.md` fixes the reward-audit and follow-up gates.
+
+#281 (docs only): `docs/H4_KL_RL_RUNBOOK.md`, `docs/AGENTIC_EVAL_PLAN.md`,
+`docs/K31_DISTILL_PLAN.md`.
+
+#282: `hdl_rl_hf.py train --kl-coef/--ref` adds the k3 KL penalty against
+a frozen bf16 reference (0 keeps the no-reference control arm, `kl` is
+logged per round); `term_bench.py` grows to 50 tiered tasks with
+no-op / reference / trap controls (std_bench reference now 16 gates);
+harness core contracts documented and tested.
+
+Fix: `test_harness_deep_suite` drift guard now registers the new
+`test_context_lookup_and_failed_plugin_contract` (5 sidecar tests); #282
+added the function without registering it, which failed the daily gate.
+
+## v5.271 (2026-11-17) - Agent-layer / SWE / tool-recovery sidecars folded into the suite
+
+Daily-maintenance fold of five more sidecar suites into the mandated
+daily gate (TESTS 197 -> 202), all agentic-eval themed: test_agent
+(v5.23 agent layer — tool-call schema/parser roundtrip and boundaries,
+tool equivalence, bitwise replay, env oracles, termination, routing
+monotonicity, gate bounds, parse-error recovery; 9 functions),
+test_swe_bench (SWE task gates; 4), test_swe_agent_rl (action masks,
+env semantics, memo-key soundness, rollouts, scripted policies, SFT
+warm start, training artifact; 7), test_tool_recovery (strict input
+unchanged, 7 repairable classes, 6 not-repaired classes, 3000-case
+fuzz; 4) and test_harness_deep (state across plugins, full preset
+wiring, effect-log audit view, multi-step pipeline; 4). All five are
+plain zero-argument functions — no pytest shim needed; each was
+verified standalone before wrapping. FOLDED 86 -> 91, EXEMPT 126 ->
+121, coverage guard still locks 212 files. test_term_bench was triaged
+and stays EXEMPT: it binds 127.0.0.1 through ThreadingHTTPServer, the
+same exemption class as test_openai_stream_smoke.
+
+## v5.270 (2026-11-16) - cuDNN fused attention for the JAX pretrainer on GPU
+
+`examples/jax_pretrain_tpu.py --attn auto` now probes cuDNN fused
+attention (`jax.nn.dot_product_attention(implementation="cudnn")`,
+forward and backward, GQA without repeating K/V) when it runs on an
+NVIDIA GPU, and falls back to plain XLA attention if the probe fails;
+`--attn cudnn` forces it. The first 1 x H100 run of the own 0.3B base
+with XLA attention reached 52.5k tok/s (13% MFU), which puts 6B tokens
+at ~32 h; the T x T score tensor is no longer materialised. TPU
+behaviour (Pallas flash probe) is unchanged.
+
+## v5.269 (2026-11-14) - Harness / benchmark / GRPO / distill-agent sidecars folded into the suite
+
+Daily-maintenance fold of five more sidecar suites into the mandated
+daily gate (TESTS 192 -> 197): test_harness (agent harness: context
+dependency injection, effect replay, plugin composition, grounded loop;
+4 functions), test_benchmark (three-modes benchmark; 1 function),
+test_grpo_length (length-penalty stages, overlong buffer/filter,
+defaults, validation refusals; 6 functions), test_grpo_u1 (hand-written
+update parity, token-level loss, no-std normalization, zero-adv group
+filtering, TIS, clip-higher; 7 functions) and test_distill_agent (D4
+agent-trajectory distillation through hsh; 5 functions). The first four
+needed no shim. test_distill_agent now carries the in-file pytest shim
+(raises only, pattern from test_cpt_plan.py) and its two JSONL reads are
+explicitly UTF-8 — the zh-TW task rows crashed under the Windows cp950
+default codec (UnicodeDecodeError at tf.read_text(); same fix class as
+the v5.263 distill-filter CLI read). FOLDED 81 -> 86, EXEMPT 131 ->
+126, coverage guard still locks 212 files.
+
+Same-day repair in the upstream v5.268 fold: test_jax_pretrain.py
+imported pytest bare, so test_jax_pretrain_suite crashed the daily gate
+with ModuleNotFoundError wherever pytest is absent (this repo's mandated
+runtime). The file now carries the in-file pytest shim (raises / approx
+scalar / importorskip — exactly the three features it uses). Its wrapper
+also gc.collect()s before each TemporaryDirectory cleanup: MixtureLoader
+keeps np.memmap handles on shard files and a reference cycle delayed
+their release past cleanup, failing with WinError 32 on s.bin under
+Windows. Both fixes verified by re-running the wrapper standalone.
+
+## v5.268 (2026-11-13) - Own 0.3B base: JAX/TPU pretraining path
+
+New `helioslm_v5/src/training/jax_pretrain.py`: a dense Llama-shaped
+decoder in plain JAX (RMSNorm, RoPE in the HF rotate_half layout, GQA,
+SwiGLU, tied embeddings; layers under `lax.scan` + remat, chunked
+cross-entropy, optional Pallas flash attention on TPU), AdamW without
+optax, warmup + cosine LR, a resumable multi-source `MixtureLoader` that
+pulls token shards from a private HF dataset one at a time, `.npz`
+checkpoints and `export_hf` to a standard `LlamaForCausalLM`.
+`examples/jax_pretrain_tpu.py` trains data-parallel over all local
+devices with grad accumulation, a decay-phase mixture, `--max-hours`
+clean stop and HF checkpoint resume (Kaggle 9-hour sessions);
+`examples/own_base_shards.py` cuts `fetch_mixture.py` output into
+uint16 shards + val split + mixture files;
+`examples/notebooks/kaggle_tpu_own_base.ipynb` runs it on a free TPU
+v5e-8. Mixture `data/mixtures/own_base_0p3b_v1.json`, plan in
+`docs/OWN_BASE_0P3B.md`. `test_jax_pretrain.py`: loader weights /
+advance / exact resume, checkpoint round trip, LR schedule, sharding,
+mixture validation (numpy only); with jax installed also chunked loss
+== full loss, causality, export vs an independent numpy Llama forward,
+and a cut-and-resumed training run ending bit-identical to a straight
+one (CI has no jax, so those three skip there). The shard upload
+falls back to `upload_folder` on huggingface_hub 2.x, which dropped
+`upload_large_folder` (the first full data run lost its upload to it).
+## v5.267 (2026-11-12) - sft_hf: Liger kernels on by default
+
+`examples/sft_hf.py train` now patches the model with Liger kernels
+(`--liger`, default on; `--no-liger` turns it off) before LoRA or
+freezing. On the H4 LoRA job (Gemma 4 E4B, seq 4096, micro-batch 1 x 8,
+one A40) a step went from 39.9 s to 34.5 s (x1.15); loss over 12 steps
+moved +0.29 %. `apply_liger` never raises: without `liger-kernel`, or for
+a model Liger does not patch, training continues and logs the reason.
+`liger-kernel` stays optional (install with `pip install --no-deps
+liger-kernel`). One new test in `test_hdl_train_eval.py`.
+
+## v5.265 (2026-11-11) - OT bug-fix bench: per-task timing and failure stage (H4 repair baseline)
+
+`OTScorer.score` now records the failure stage of every answer (`fail`:
+`no_module`, `convert` = sv2v / file assembly, `synth` = Yosys,
+`not_equivalent`, `gold`) and `ot_bugfix_bench.fail_type` classifies
+older score files from their error text. `examples/ot_bugfix_run.py`
+`generate` writes `<out>.meta.json` (wall seconds, answer length per
+task), `score` adds per-sample `seconds` and a `fail_types` table, and
+the new `report` subcommand joins tasks with several score files into a
+per-task CSV. Baseline on the 179 saved tasks: H4 RL passes 6 (no
+bug-fix task; 71 convert, 29 synth, 73 not equivalent), stock E4B-it 59.
+Two new plain-function tests in `test_ot_bugfix_bench.py`. Tracks #269.
+
+## v5.264 (2026-11-11) - Chat-tuned / CSA / DSA / disagg / env sidecars folded into the suite
+
+`case_upstream_suites.py` gains wrappers for `test_chat_tuned` (1 func;
+T21 tuned-artifact summary), `test_csa` (7; ratio-1 == dense,
+slow-reference match, causality + selection, padding exclusion, no
+gradient through top-k, v4 stack preset, committed A/B slice),
+`test_dsa` (1; T11 two-layer DSA oracle), `test_disagg` (1; T13
+disaggregated serving module), `test_disagg_pareto` (3; T18 Pareto
+front logic, round-robin gate + cache-aware finding, committed report
+reproduces), `test_envs` (5; constructed-truth math env, literal-only
+code env, alignment audit, batch routing, loud batch errors) and
+`test_file_env` (4; all families solved, longer budgets, deterministic
+sampling, replay tamper detection). All seven are plain zero-argument
+functions — no pytest import, no fixtures, no sockets, no CUDA — so no
+shims were needed; each was verified standalone on the managed runtime
+before folding. `FOLDED_SIDECARS` goes 71 -> 78 files and the legacy
+EXEMPT list drops the same seven (133 remain; 211 sidecar files on
+disk, all accounted for by the coverage guard). The daily TESTS
+registry grows to 189 entries.
+## v5.263 (2026-11-10) - Calibration/cost sidecars folded; Windows CRLF-digest and path-separator fixes
+
+`case_upstream_suites.py` gains wrappers for `test_calibration_board`
+(4 funcs; T88 hand-computed auroc/brier oracles, loud validation,
+null-conf rows, committed board reproduces), `test_cost_per_task` (5;
+T85 loud record validation, cost-front math, score audit, committed
+artifact provenance, CLI regen), `test_data_quality` (7; zh variant,
+heuristics, classifier, filters, mixture, CLI — prepare_data_filters
+self-skips without the optional 'tokenizers' package), `test_chat`
+(10; v5.30 dual-mode parse, tool/compose tasks, error recovery,
+transcript memory, replay roundtrip), `test_agent_workflow` (2) and
+`test_decision_head_integration` (3). `FOLDED_SIDECARS` goes 61 -> 67
+files and the legacy EXEMPT list drops the same six (144 remain; 211
+sidecar files on disk, all accounted for by the coverage guard). The
+daily TESTS registry grows to 178 entries.
+
+Folding the two provenance suites surfaced two real Windows platform
+bugs, both fixed rather than exempted:
+
+1. The pinned provenance digests were computed on Linux (LF bytes). A
+   Windows worktree holds the same JSON with CRLF, and the byte-exact
+   `sha256_file` reported a false "input drifted". Quantified on
+   `benchmarks/api_probe_deepseek_2026-10-04.json`: worktree CRLF hash
+   `104978f55d2d…`, pinned LF hash `9bd4ae7d5b…` (identical after
+   `\r\n` → `\n` normalization). Both eval modules gain
+   `sha256_text_file` (LF-normalized hashing for text artifacts only;
+   the toy .pt checkpoint digest stays byte-exact), the two tests use
+   it for JSON inputs, and `examples/calibration_board.py --check`
+   compares content with line endings normalized.
+2. `build_board` keyed inputs with `str(p.relative_to(root))`, which
+   yields backslashes on Windows and made `--check` report a false
+   stale board. Now `.as_posix()`.
+## v5.262 (2026-11-09) - Chat commands pass enable_thinking=false explicitly
+
+The 26B chat tiers now ship the helioslm-chat-g26b-short weights
+(tw-preview-8). With llama-server `--reasoning-budget 0` alone, 2 of 15
+short prompts opened with a literal `<|turn>` / `<|turn>thought` and ran
+to the token limit; adding `--chat-template-kwargs
+'{"enable_thinking":false}'` gave 0 of 15 (same file, same prompts).
+`package.NO_THINK_SERVER` holds both flags; package READMEs, the download
+page commands (`_cmd`, `_offload_html`) and docs/LOCAL_RUN.md use it.
+
+## v5.261 (2026-11-09) - 26B chat on 8 GB GPUs (expert offload)
+
+The download page offers the L24 26B-A4B Q4_K chat file in the L8 row too,
+run with llama.cpp `--n-cpu-moe 24`: the experts of the first 24 of 30
+layers stay in system RAM (32 GB needed). Measured with llama.cpp
+full-cuda, `-c 16384 -fa on -ctk q8_0 -ctv q8_0`: 5.7 GB VRAM (5.9 GB at
+32K), 34 tok/s decode on an A40 with 7 Xeon cores; `--cpu-moe` 2.7 GB /
+30 tok/s; MTP only +4% here, so the tip is not repeated for this mode.
+`cloudflare.OFFLOAD_8GB` holds the numbers, `_offload_html` adds the run
+guide paragraph and command, `SPEED` gets the L8 26B row, package READMEs
+of MoE files get the 8 GB command, and docs/LOCAL_RUN.md the same notes.
+Same weights and file as L24, so no new download is published.
+
+## v5.260 (2026-11-09) - Grounding / decision / DPO sidecars folded into the suite
+
+`case_upstream_suites.py` gains wrappers for `test_grounding` (7 funcs;
+T33 confabulation replay, env families, determinism, escalate path,
+unknown-task pass-through, finish grounding, premature-finish
+escalation), `test_decision` (5; T27 schema enforcement, choice route,
+gate.ask, pi-warden serial default, additive contract),
+`test_copy_curriculum` (4; T36 echo env / ChatSession flow / dataset
+builder / determinism), `test_dpo` (6; log-2 equal-policy loss, manual
+computation, chosen-preference training, frozen reference, loud errors,
+tokenizer path), `test_decision_head` (4; single-pass questions,
+separable states, Brier binding, batch==single) and
+`test_first_k_dense` (6; default unchanged, layout/params, decode ==
+full, routing stats, hybrid + HC composition, validation). All six are
+plain zero-argument functions — no pytest import, no fixtures, no
+sockets, no CUDA — so no shims were needed; each was verified
+standalone on the managed runtime before folding. `FOLDED_SIDECARS`
+goes 51 -> 57 files and the legacy EXEMPT list drops the same six (154
+remain exempt; 211 sidecar files on disk, all accounted for by the
+coverage guard). The daily TESTS registry grows to 168 entries.
+## v5.259 (2026-11-08) - HDL eval: model-written testbenches for CVDP (--gen-tbs)
+
+`examples/hdl_eval_all.py --gen-tbs OUT` loads the model, writes `--tb-n`
+self-checking testbenches per problem of `--benches` (CVDP included) from
+the problem text alone, saves them as `{bench: {key: [tb, ...]}}` and
+exits. The testbenches are then run offline on CPU against saved
+`--samples` to pick one answer per problem, so the selector can be
+measured before any more GPU time. No golden design or benchmark harness
+is shown to the model. `select_tb` now shares the new `gen_tbs` helper.
+## v5.258 (2026-11-08) - Oracle guard, think and docs sidecars folded into the suite
+
+`case_upstream_suites.py` gains wrappers for `test_oracle_guard`
+(5 funcs; answer-key write/read blocks, prefix-sibling escape, no
+self-grading, empty protected set is loud), `test_think` (5; tri-mode
+parse, session flow, experience recall/reuse, replay compat),
+`test_thinking_budget` (5; default unchanged, budget oracle, state
+machine, truncation helpers, A/B artifact), `test_three_modes`
+(1; T19 report oracles) and `test_skill_docs` (1; validator). All five
+are plain functions — no pytest import, no fixtures, no sockets, no
+CUDA — so no shims were needed. `FOLDED_SIDECARS` goes 44 -> 49 files
+and the legacy EXEMPT list drops the same five (162 remain exempt; 211
+sidecar files on disk, all accounted for by the coverage guard).
+
+## v5.257 (2026-11-07) - UVM bench: [DONE] fence fix, Verilator rules, repair check
+
+`uvm_bench.extract_tb` now treats a `[DONE]` line with a closing code
+fence glued to it (`[DONE]` followed by three backticks, as Nemotron 3
+Ultra writes it) as the end tag. Before, the line stayed in the
+testbench and every such answer failed to build with "syntax error,
+unexpected '['". Re-scoring the 24 saved Nemotron UVM answers locally
+(Verilator 5.052): build 2/24 either way; the remaining build failures are
+the model's (missing `import uvm_pkg::*`, clocking-block modports) or
+Verilator gaps (interface declared inside a module).
+
+The UVM prompt rules now say what Verilator 5.052 needs (`import uvm_pkg::*`
+and the macros include at the top, interfaces at file scope, no clocking
+blocks or modports, locals at the start of a block, no TopModule
+redeclaration): 9 of the 24 Nemotron answers lacked the import and 15
+redeclared TopModule. `hdl_eval_all.uvm_check` lets `--repair-rounds`
+resend a failing UVM answer with its Verilator build errors, or the UVM
+errors it reports on the design given in the prompt; mutant results are
+never shown.
+
+## v5.256 (2026-11-07) - CVDP harness: services run in working_dir, commented OSS Dockerfiles run
+
+`cvdp_bench.run` now runs each compose service in its `working_dir`
+(upstream `/code/rundir`) instead of `/code`. The cid007 lint / area
+datapoints write `synth.log` and `lint_results.log` there, so every one of
+them failed with "No such file" and the category scored 0/40. `unsupported`
+now accepts a Dockerfile that is `FROM __OSS_SIM_IMAGE__` plus comment
+lines; 19 v1.1.0 datapoints were skipped for that alone (283 -> 302
+runnable). Re-scoring the saved Nemotron best-of-8 consensus samples with
+no new generation: cid007 0/40 -> 20/40, CVDP 123/283 (43.5%) -> 144/283
+(50.9%); no datapoint that passed before fails now. Pod job note: CVDP
+needs Verilator on PATH (cid007 lint), not only the UVM bench.
+
+## v5.255 (2026-11-07) - Merge, MHC and BPE sidecars folded into the suite
+
+`case_upstream_suites.py` gains wrappers for `test_merge` (7 funcs;
+linear / task-arithmetic / TIES oracles, validation refusals, the
+`merge_checkpoints.py` CLI round-trip, top-k union KL and MOPD
+selectors), `test_mhc` (4 funcs; residual-equivalent init, gradient
+flow, manifold non-expansion, per-T capacity), `test_mhc_sinkhorn`
+(6 funcs; off-by-default identity, constraint stability under extreme
+inputs and training, decode == full forward, the static-HC fold
+regression) and `test_bpe` (7 funcs; round-trip fidelity, OOV bytes,
+specials, save/load, determinism + vocab cap). All four are plain
+functions — no pytest import, no fixtures, no sockets, no CUDA — so no
+shims were needed. `FOLDED_SIDECARS` goes 37 -> 41 files and the legacy
+EXEMPT list drops the same four (170 remain exempt; 211 sidecar files
+on disk, all accounted for by the coverage guard).
 
 ## v5.254 (2026-11-06) - Gemma 4 E2B / E4B and Grok 2 teacher rows
 

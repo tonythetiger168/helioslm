@@ -344,6 +344,21 @@ def test_tb_pick_prefers_candidates_passing_model_testbenches():
     assert tbs["p1"][0].startswith("module tb")
 
 
+def test_gen_tbs_covers_cvdp_and_skips_chat_prompts():
+    import hdl_eval_all as ea
+    seen = []
+
+    def gen(jobs, n, *a):
+        seen.extend(jobs)
+        return [["```verilog\nmodule tb; endmodule\n```"] * n for _ in jobs]
+    jobs = [("cvdp", "c1", "", "spec c1"), ("verilog-eval", "p1", "", "spec p1"),
+            ("cvdp", "c2", "", [{"role": "user", "content": "x"}]), ("rtllm", "r1", "", "s")]
+    tbs = ea.gen_tbs(gen, jobs, n_tb=3, benches=("cvdp",))
+    assert list(tbs) == [0] and len(tbs[0]) == 3 and tbs[0][0].startswith("module tb")
+    assert len(seen) == 1 and "spec c1" in seen[0][3] and "self-checking testbench" in seen[0][3]
+    assert ea.gen_tbs(gen, jobs, benches=("uvm",)) == {}
+
+
 def test_select_consensus_votes_cvdp_when_asked(monkeypatch):
     import hdl_eval_all as ea
     seen = {}
@@ -359,3 +374,43 @@ def test_select_consensus_votes_cvdp_when_asked(monkeypatch):
     assert picks == [2] and got == [["good2"]] and seen["ok"] == [False, True, True]
     got, picks = ea.select_consensus(jobs, outs, None, bench_checks=chk)
     assert picks == [1]
+
+
+def test_uvm_check_feedback_hides_mutants():
+    """v5.257: the UVM repair check builds and runs the testbench on the
+    design given in the prompt only; feedback is Verilator / UVM errors."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "hdl_eval_all", Path(__file__).resolve().parents[2] / "examples" / "hdl_eval_all.py")
+    h = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(h)
+    seen = []
+
+    def fake(tb, task, uvm):
+        seen.append(task["mutants"])
+        if "bad" in tb:
+            return {"build": False, "golden": False,
+                    "log": "%Error: tb.sv:3:1: syntax error\nother"}
+        return {"build": True, "golden": True, "log": ""}
+    chk = h.uvm_check({"P": {"name": "P", "mutants": ["m1", "m2"]}}, "u", run_fn=fake)
+    assert chk("P", "[BEGIN]\nmodule tb; endmodule\n[DONE]") == {"ok": True, "feedback": ""}
+    v = chk("P", "[BEGIN]\nbad\n[DONE]")
+    assert not v["ok"] and "line 3:1: syntax error" in v["feedback"]
+    assert seen == [[], []]
+    assert chk("unknown", "x")["ok"]
+
+
+def test_liger_flag_defaults_on_and_never_raises():
+    """v5.267: --liger is on by default, --no-liger turns it off, and
+    apply_liger reports (never raises) when it cannot patch the model."""
+    import argparse as _ap
+    import types
+    p = _ap.ArgumentParser()
+    p.add_argument("--liger", action=_ap.BooleanOptionalAction, default=True)
+    assert p.parse_args([]).liger is True
+    assert p.parse_args(["--no-liger"]).liger is False
+    src = (ROOT / "examples" / "sft_hf.py").read_text()
+    assert '"--liger", action=argparse.BooleanOptionalAction' in src
+    assert "default=True" in src.split('"--liger"', 1)[1][:200]
+    r = sft_hf.apply_liger(types.SimpleNamespace(config=None))
+    assert r == "applied" or r.startswith("skipped:")

@@ -19,6 +19,8 @@ _HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 sys.path.insert(0, _HERE)
 sys.path.insert(0, _HERE + "/agent")
 
+from harness._origin import request_allowed as _request_allowed  # noqa: E402
+
 _MEDIA_DIR = os.path.join(os.path.expanduser("~"), ".helios_media")
 _sessions = {}
 _backend = {"name": None, "fn": None}
@@ -380,7 +382,14 @@ class HarnessHandler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n)) if n else {}
 
+    def _forbid_origin(self):
+        # Unread request body: drop the connection instead of reusing it.
+        self.close_connection = True
+        self._json({"error": "forbidden origin"}, 403)
+
     def do_GET(self):
+        if not _request_allowed(self.headers, state_changing=False):
+            return self._forbid_origin()
         if self.path == "/chat":
             self._html(_CHAT_HTML)
         elif self.path == "/backend":
@@ -439,6 +448,8 @@ h1{{color:#0ff}}</style></head><body>
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not _request_allowed(self.headers, state_changing=True):
+            return self._forbid_origin()
         if self.path == "/chat":
             try:
                 body = self._read_body()
@@ -593,8 +604,10 @@ def main(ctx=None, port=8990, preset="full"):
     name, fn = _resolve_backend(ctx)
     _backend["name"], _backend["fn"] = name, fn
     print(f"chat backend: {name}")
-    server = HTTPServer(("0.0.0.0", port), HarnessHandler)
-    print(f"helios-harness UI on http://localhost:{port}")
+    # Loopback only: the UI drives the model and writes effects, and has
+    # no auth. (Was 0.0.0.0, which exposed POST /chat to the whole LAN.)
+    server = HTTPServer(("127.0.0.1", port), HarnessHandler)
+    print(f"helios-harness UI on http://127.0.0.1:{port}")
     print("  /       dashboard")
     print("  /chat   calibrated chat")
     server.serve_forever()

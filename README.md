@@ -22,6 +22,18 @@ Open LLM architecture techniques (latent attention, mixture-of-experts, linear a
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 ![PyTorch](https://img.shields.io/badge/framework-PyTorch%20(pure)-ee4c2c)
 
+## Current release · 正式版：HeliosLM V5 (v5.287)
+
+**HeliosLM V5** is the official release of this code line (`helioslm_v5`, v5.0 to v5.287): source archive, Python wheel and SHA-256 checksums on the [GitHub Releases page](https://github.com/tonythetiger168/helioslm/releases), built with `python scripts/build_release.py` and signed with the post-quantum ML-DSA-65 signature (FIPS 204; 後量子簽章, verify steps in the release notes). Release notes, the models that ship with it, and the history of the earlier V1–V4 prototypes are in **[docs/RELEASES.md](docs/RELEASES.md)**. 正式發行內容、可下載模型清單與 V1–V4 沿革見該文件。
+
+**Model demo** — the L24 package (HeliosLM TW 26B-A4B, GGUF Q4_K, based on Google Gemma 4) answering in Traditional Chinese on an RTX 3090 through `llama-server` and `python examples/chat_stream.py "<question>"` (the answer text and timing are the recorded stream):
+
+![HeliosLM model demo](https://github.com/tonythetiger168/helioslm/raw/main/docs/demo.gif)
+
+**Harness demo** — the hsh web UI (`python -m helioslm_v5.hsh.web --openai-base http://127.0.0.1:8080/v1`) driving the same model with tools in a sample workspace, recorded as it ran:
+
+![hsh harness demo](https://github.com/tonythetiger168/helioslm/raw/main/docs/harness_demo.gif)
+
 ## What's here
 
 | Part | What it is | Entry point |
@@ -570,13 +582,13 @@ As of 2026-10-31:
 
 ## Version history
 
-The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md).
+The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md), and the official releases and the V1–V4 prototypes are in [docs/RELEASES.md](docs/RELEASES.md).
 
-- **v5.251** — four more sidecar suites folded into the daily gate (teacher licence audit, pretrain pilot, review regressions, cloudflare bundles; 34 folded / 176 exempt after merging upstream's mlx_mac and serving folds), plus the v5.236 harness-move import fix, Windows UTF-8 / memmap fixes, and a pytest-free/UTF-8 repair of the mlx_mac suite
-- **v5.250** — production serving load test and monitoring stack (`serving/loadtest.py` streaming concurrency sweep + Prometheus/Grafana/Alertmanager compose)
-- **v5.249** — prune and distil a Gemma 4 student (`examples/prune_kd_gemma4.py`: block-influence layer prune, channel importance, chunked forward-KL distillation)
-- **v5.248** — HDL eval on several GPUs
-- **v5.247** — pick HDL answers with model-written testbenches
+- **v5.287** — HeliosLM V5 official release: `scripts/build_release.py` (sdist, wheel, release notes, SHA-256, ML-DSA-65 post-quantum signature via `scripts/release_sign.py`), [docs/RELEASES.md](docs/RELEASES.md) with V1–V4 history, new model and harness demo GIFs
+- **v5.285** — five more sidecar suites folded into the daily gate (T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer embeddings, v5.41 LM DecisionHead; 145 folded / 68 exempt, TESTS 261); CHANGELOG records the 2026-12-01 T109/T116 fold (TESTS 254→256) that landed without an entry
+- **v5.284** — harness SFT: procedural term_bench training tasks (#328): 17 verified task families, `heldout="all"` builds replay generated tasks instead of eval tasks; default manifests unchanged
+- **v5.283** — four more harness-plugin sidecar suites folded into the daily gate (T50 agent plugins, T51 extended plugins, T165 spatial plugin, T105 light MTP head; 138 folded / 75 exempt, TESTS 254); CHANGELOG records the 2026-11-30 T58/T49 fold (TESTS 248→250) that landed without an entry
+- **v5.282** — harness SFT held-out split for clean T2 scoring (#327): every 5th term_bench task plus the five scripted long_horizon scenarios kept out of all training rows
 
 ## License
 
@@ -646,7 +658,7 @@ Context sizes assume the default MLA cache (latent 512 + RoPE 64, about 37 KB pe
 
 | Series | Package tooling | Runtime check | Weights |
 | --- | --- | --- | --- |
-| **L-Edge** | `package_tier(..., "L-Edge")`: Q4_K + Q8_0, CPU only, 8K | pilot files load and run in llama.cpp f5027fb | v1.0 0.5B not trained yet |
+| **L-Edge** | `package_tier(..., "L-Edge")`: Q4_K + Q8_0, CPU only, 8K | pilot files load and run in llama.cpp f5027fb | v1.0 0.5B paused (2026-11-07): a pruned and distilled Gemma 4 E2B pilot scored at chance on TMMLU+; L-Edge ships the HeliosLM TW E4B Q4_K preview instead |
 | **L8** | Q4_K + Q8_0, `-ngl 99`, 32K | same | v2.0 3B not trained yet |
 | **L16** | F16 + Q4_K, 32K | same | v2.0 / v3.0 not trained yet |
 | **L24** | Q4_K, 32K | same | v3.0 not trained yet |
@@ -743,3 +755,10 @@ unexpected or missing returned ID marks `model_identity.status` as `mismatch`
 and suppresses `cost_per_correct_usd`; the billed model's token cost remains
 visible. Without an allowlist identity is `unverified`. A matching returned
 name alone cannot prove the actual weights or detect a hidden provider fallback.
+
+For paired generation evaluations, `examples/analyze_eval_comparison.py` checks
+declared checkpoint/tokenizer/data/prompt hashes, harness/grader revisions,
+thinking mode, sampling settings, token caps and every planned question/seed/sample.
+Missing metadata or attempts block comparison; empty/error attempts remain in the
+denominator and unobserved metrics stay unknown. Fixture correctness scores are
+suppressed. See [the offline comparison schema and commands](docs/EVAL_COMPARISON.md).
