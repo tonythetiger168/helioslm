@@ -1501,6 +1501,8 @@ FOLDED_SIDECARS = {
     # folded together with the TokenShard/KDShard memmap close() fix it
     # needed on Windows (~5 s cold + one torch import)
     "test_logit_kd": "test_logit_kd_suite",
+    "test_local_doctor": "test_local_artifact_tools_suite",
+    "test_local_manifest": "test_local_artifact_tools_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -4089,6 +4091,43 @@ def test_logit_kd_suite():
     _pass("test_logit_kd_suite",
           "T125 logit KD: all 10 sidecar tests under the daily gate "
           "(memmap close() fix included)")
+
+
+def test_local_artifact_tools_suite():
+    """Run the offline doctor and manifest tests under the daily gate."""
+    import os
+    import unittest
+
+    from helioslm_v5.tests import test_local_doctor, test_local_manifest
+
+    suite = unittest.TestSuite()
+    for module, expected_count in ((test_local_doctor, 17), (test_local_manifest, 6)):
+        cases = unittest.defaultTestLoader.loadTestsFromModule(module)
+        assert cases.countTestCases() == expected_count, (
+            f"{module.__name__}: expected {expected_count} cases, "
+            f"collected {cases.countTestCases()}; review the daily fold"
+        )
+        suite.addTests(cases)
+    result = unittest.TestResult()
+    suite.run(result)
+    allowed_skips = [] if os.name == "nt" else [
+        "helioslm_v5.tests.test_local_doctor.LocalDoctorTests.test_unavailable_home_still_produces_json"
+    ]
+    observed_skips = [test.id() for test, _ in result.skipped]
+    assert (
+        result.wasSuccessful()
+        and not result.expectedFailures
+        and result.testsRun == 23
+        and observed_skips == allowed_skips
+    ), (
+        f"offline artifact tools: ran {result.testsRun}/23, "
+        f"skipped={observed_skips}, expected_failures={result.expectedFailures}, "
+        f"failures={result.failures}, errors={result.errors}, "
+        f"unexpected_successes={result.unexpectedSuccesses}"
+    )
+    _pass("test_local_artifact_tools_suite",
+          f"Offline doctor and manifest: {23 - len(observed_skips)} passed, "
+          f"{len(observed_skips)} platform-only skipped")
 
 
 def test_sidecar_coverage_guard():
