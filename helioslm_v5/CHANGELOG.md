@@ -1,5 +1,18 @@
 # HeliosLM v5 Changelog
 
+## v5.292 (2026-12-08) - run acceptance reports for T2 and HDL route A1
+
+Documentation only; no model or runtime change.
+
+- Add `docs/runs/` with `T2_EPOCH_REPORT.md` (T2 one-epoch format SFT:
+  GPU, cost, anchors, checkpoint SHA-256, format smoke) and
+  `HDL_ROUTE_A1_REPORT.md` (route A prune + KD smoke: s/step, KL curve,
+  reload check, checkpoint and log SHA-256; short A2 outcome and the
+  decision to stop before A3). Both report run health only, not capability.
+- `tests/test_run_reports.py` checks the index lists both reports, each
+  pins a checkpoint SHA-256, the A1 hash table is well formed, and the
+  public-text rules hold.
+
 ## v5.291 (2026-12-07) - offline paired evaluation comparison audit
 
 - Add `eval/eval_comparison.py` and `examples/analyze_eval_comparison.py`:
