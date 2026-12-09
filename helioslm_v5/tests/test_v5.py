@@ -290,6 +290,8 @@ TESTS = [
     case_upstream_suites.test_mlx_mac_suite,
     # Serving load test + monitoring stack (v5.249), folded the day it landed.
     case_upstream_suites.test_serving_monitoring_suite,
+    # docs/runs acceptance reports (v5.293), folded the day it landed.
+    case_upstream_suites.test_run_reports_suite,
     # test_openai_stream_smoke is not registered here. It binds
     # 127.0.0.1 through ThreadingHTTPServer (ephemeral port) and reads a
     # live SSE response, so it stays in EXEMPT_SIDECARS with test_hsh_web.
@@ -551,6 +553,20 @@ TESTS = [
     # needed on Windows (~5 s cold + one torch import).
     case_upstream_suites.test_logit_kd_suite,
     case_upstream_suites.test_local_artifact_tools_suite,
+    # daily-maintenance round (2026-12-09): five more sidecars folded —
+    # T37 continuous Noul, T38 TrustGate, v5.42 TrustGate v2, T52
+    # GitHub/PG plugins, T84 probe_api mock endpoint (~14 s cold
+    # combined).
+    case_upstream_suites.test_noul_continuous_suite,
+    case_upstream_suites.test_trust_gate_suite,
+    case_upstream_suites.test_trust_gate_v2_suite,
+    case_upstream_suites.test_v110_github_pg_suite,
+    case_upstream_suites.test_probe_api_suite,
+    # limitations round (2026-12-09): T86 TrustGate CLARIFY oracles and
+    # T114 zh-TW tokenizer coverage report (~2 s cold combined, no
+    # fixtures, no network).
+    case_upstream_suites.test_trust_gate_clarify_suite,
+    case_upstream_suites.test_zh_tokenizer_coverage_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

@@ -119,3 +119,23 @@ verify an identical comparison exits 0, remove one attempt or change temperature
 without `--vary` and require exit 1 with a null delta. The regression suite also
 covers duplicate attempts, fixture policy, malformed data, unknown metrics and
 output-file protection. These are audit acceptance criteria, not model scores.
+
+
+## Capturing counters from the hsh OpenAI-compatible adapter
+
+Future exporters using `LLM.call` should copy
+`result["evaluation_observation"]["output_tokens"]`, not the historical
+zero-filled `result["usage"]["output_tokens"]`. For compatible streaming
+endpoints, observations require one final usage-only chunk before `[DONE]`
+([Chat Completions streaming contract](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create));
+partial or nonconforming streams have unknown counts in this field. Explicit
+integer zero is still observed. A JSON response to a streaming request uses
+the nonstreaming rule. A missing or invalid count is null, not a failed grade.
+
+Archive requested and provider-reported model identities separately from the
+comparison input (whose schema is unchanged). `reported_model` is an unverified
+provider label, not proof of checkpoint revision; conflicting stream labels
+yield null. `reasoning_tokens` is a separately reported detail, not added to
+`output_tokens`. These counters do not calculate billable tokens or cost; retain
+raw provider accounting, disjoint billing buckets, and a matching rate card
+before making cost claims.

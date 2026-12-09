@@ -1039,9 +1039,30 @@ def test_hsh_llm_suite():
             getattr(m, name)(mp)
         finally:
             mp.undo()
+    import unittest
+    from helioslm_v5.tests.test_hsh_eval_observation import HshEvalObservationTest
+    loader = unittest.TestLoader()
+    expected_obs = {
+        "test_nonstreaming_missing_invalid_zero_and_positive",
+        "test_streaming_no_summary_partial_summary_and_true_zero",
+        "test_wire_fallback_and_conflicting_models",
+        "test_seeded_counts_and_no_double_count_reasoning",
+        "test_observed_input_to_actual_comparison_audit",
+        "test_scripted_adapter_keeps_existing_result_shape",
+    }
+    observed = set(loader.getTestCaseNames(HshEvalObservationTest))
+    assert observed == expected_obs, (
+        f"hsh evaluation observation tests drifted: "
+        f"new={sorted(observed - expected_obs)} gone={sorted(expected_obs - observed)}")
+    result = unittest.TestResult()
+    loader.loadTestsFromTestCase(HshEvalObservationTest).run(result)
+    assert (result.wasSuccessful() and result.testsRun == len(expected_obs)
+            and not result.skipped and not result.expectedFailures), (
+        f"hsh evaluation observations: {result.testsRun}/{len(expected_obs)} run; "
+        f"errors={result.errors} failures={result.failures} skipped={result.skipped}")
     _pass("test_hsh_llm_suite",
-          "hsh llm streaming/retry: all 4 sidecar tests (monkeypatch "
-          "stand-in, injected opener, no network) under the daily gate")
+          "hsh streaming/retry (5) and evaluation observations (6) ran "
+          "under the daily gate with injected openers and no network")
 
 
 def test_kv_cache_analytic_suite():
@@ -1250,6 +1271,27 @@ def test_kv_cache_analytic_suite():
 # tests close their handles before the TemporaryDirectory teardown.
 # ~5 s cold on CPU plus one torch import; test_build_script loud-SKIPs
 # where `tokenizers` is absent. The backlog is now 67 files.
+# 2026-12-09 daily-maintenance round: test_noul_continuous (T37
+# continuous Noul), test_trust_gate (T38 TrustGate calibrated
+# abstention), test_trust_gate_v2 (v5.42 Phase 3.2 TrustGate v2),
+# test_v110_github_pg (T52 GitHub+PostgreSQL plugins) and
+# test_probe_api (T84/M5 probe_api against an in-process mock endpoint)
+# moved from EXEMPT to FOLDED — all plain zero-fixture functions, ~14 s
+# combined cold on CPU (trust_gate ~8.0 s, noul_continuous ~3.2 s,
+# probe_api ~2.8 s, the other two sub-0.1 s) — the backlog is now 62
+# files. test_v533_mid was evaluated as a candidate and left EXEMPT per
+# the v5.274 discipline: ~46 s cold building a real 360M mid-model
+# forward (same class as test_option_matrix's ~47 s). test_v13_mid_model
+# stays EXEMPT per the test_v14_qwen precedent: it loud-SKIPs without a
+# mid checkpoint and loads a real model where one exists.
+# 2026-12-09 limitations round: test_trust_gate_clarify (T86 TrustGate
+# CLARIFY three-state oracles) and test_zh_tokenizer_coverage (T114
+# zh-TW tokenizer coverage report) moved from EXEMPT to FOLDED — plain
+# zero-fixture functions, ~2 s combined cold on CPU (clarify ~0.06 s,
+# coverage ~1.9 s measured twice; the daily report's ~19 s estimate for
+# the coverage suite was not reproduced on this machine). Count check:
+# EXEMPT_SIDECARS actually held 63 entries after the v5.292 round (its
+# banner says 62 — one entry drifted); it is now 61 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1297,6 +1339,7 @@ FOLDED_SIDECARS = {
     # limitations round 2026-11-04 (hsh kernel + offline llm pins)
     "test_hsh_kernel": "test_hsh_kernel_suite",
     "test_hsh_llm": "test_hsh_llm_suite",
+    "test_hsh_eval_observation": "test_hsh_llm_suite",
     # published KV-cache row: analytic pin, folded the day it landed
     "test_kv_cache_analytic": "test_kv_cache_analytic_suite",
     # worker launch env: file parse, folded the day it landed
@@ -1305,6 +1348,8 @@ FOLDED_SIDECARS = {
     "test_mlx_mac": "test_mlx_mac_suite",
     # serving load test + monitoring stack (v5.249): file parse + pure math
     "test_serving_monitoring": "test_serving_monitoring_suite",
+    # docs/runs acceptance reports (v5.293): file parse, folded the day it landed
+    "test_run_reports": "test_run_reports_suite",
     # v5.251 (2026-11-06): daily-maintenance backlog triage
     "test_teacher_license_audit": "test_teacher_license_audit_suite",
     "test_pretrain_pilot": "test_pretrain_pilot_suite",
@@ -1503,6 +1548,21 @@ FOLDED_SIDECARS = {
     "test_logit_kd": "test_logit_kd_suite",
     "test_local_doctor": "test_local_artifact_tools_suite",
     "test_local_manifest": "test_local_artifact_tools_suite",
+    # daily-maintenance round 2026-12-09 (v5.292): T37 continuous Noul /
+    # T38 TrustGate calibrated abstention / v5.42 TrustGate v2 / T52
+    # GitHub+PostgreSQL plugins / T84 probe_api against a mock endpoint
+    # (all zero-fixture plain functions)
+    "test_noul_continuous": "test_noul_continuous_suite",
+    "test_trust_gate": "test_trust_gate_suite",
+    "test_trust_gate_v2": "test_trust_gate_v2_suite",
+    "test_v110_github_pg": "test_v110_github_pg_suite",
+    "test_probe_api": "test_probe_api_suite",
+    # limitations round 2026-12-09: T86 TrustGate CLARIFY three-state
+    # oracles (~0.1 s cold) / T114 zh-TW tokenizer coverage report
+    # (~2 s measured cold; the daily report's ~19 s estimate was not
+    # reproduced)
+    "test_trust_gate_clarify": "test_trust_gate_clarify_suite",
+    "test_zh_tokenizer_coverage": "test_zh_tokenizer_coverage_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1530,22 +1590,22 @@ EXEMPT_SIDECARS = {
     'test_midtrain',
     'test_mimo_hybrid', 'test_mla_expanded_training',
     'test_mtp_rollout',
-    'test_multiseed', 'test_noul_continuous', 'test_nvfp4_qat_e2e',
+    'test_multiseed', 'test_nvfp4_qat_e2e',
     # Binds 127.0.0.1 (ephemeral port); same exemption as test_hsh_web.
     'test_openai_stream_smoke',
     # v5.253: one case binds 127.0.0.1 (a llama-server stand-in); same
     # exemption as test_openai_stream_smoke. pytest still runs it in CI.
     'test_distill_local_3070',
-    'test_probe_api', 'test_prune_kd_gemma4', 'test_quant_calib', 'test_qwen_next',
+    'test_prune_kd_gemma4', 'test_quant_calib', 'test_qwen_next',
     'test_repo_longctx',
     'test_rtllm_bench', 'test_selfgen_meta',
     'test_smebu_sandwich', 'test_std_bench', 'test_swarm_parallel',
     'test_term_bench',
-    'test_toy_bpe', 'test_trust_gate', 'test_trust_gate_clarify',
-    'test_trust_gate_v2', 'test_tw_bench', 'test_uvm_bench', 'test_v110_github_pg',
+    'test_toy_bpe',
+    'test_tw_bench', 'test_uvm_bench',
     'test_v13_mid_model', 'test_v14_qwen',
     'test_v533_mid', 'test_v5_cases',
-    'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
+    'test_web_ui', 'test_web_ui_v2',
     'test_zh_train_speed',
 }
 
@@ -1565,6 +1625,25 @@ def test_worker_launch_env_suite():
     _pass("test_worker_launch_env_suite",
           "worker.env.example: helioslm, MTP x4, len 16384, "
           "16 seqs, no quant, no secret")
+
+
+def test_run_reports_suite():
+    """docs/runs acceptance reports (T2, HDL route A1), v5.293.
+
+    Folded the day it landed: plain functions that read checked-in
+    Markdown, no fixtures, no socket.
+    """
+    from helioslm_v5.tests import test_run_reports as m
+    expected = {"test_reports_listed_in_index",
+                "test_each_report_pins_a_checkpoint_sha256",
+                "test_a1_report_hashes_are_well_formed",
+                "test_reports_keep_public_text_rules"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_run_reports_suite",
+          "docs/runs: 2 reports indexed, checkpoint sha256 pinned, "
+          "A1 hash table well formed")
 
 
 def test_serving_monitoring_suite():
@@ -4128,6 +4207,143 @@ def test_local_artifact_tools_suite():
     _pass("test_local_artifact_tools_suite",
           f"Offline doctor and manifest: {23 - len(observed_skips)} passed, "
           f"{len(observed_skips)} platform-only skipped")
+
+
+# 2026-12-09 daily-maintenance round: five more sidecars folded into
+# the daily gate. All are plain zero-fixture functions, so each wrapper
+# is a straight drift-guard + call-through. Wall-clock on this machine
+# (2026-12-09, CPU, cold): trust_gate ~8.0 s, noul_continuous ~3.2 s,
+# probe_api ~2.8 s, trust_gate_v2 and v110_github_pg sub-0.1 s —
+# ~14 s combined.
+
+
+def test_noul_continuous_suite():
+    """T37 continuous Noul (v5.36) under the daily gate: all three
+    sidecar tests as-is. Pins convergence + Brier on the probability
+    head, the sub-half uncertainty floor the ternary Noul could not
+    express, and type semantics."""
+    from helioslm_v5.tests import test_noul_continuous as m
+    expected = {"test_convergence_and_brier_on_probability",
+                "test_floor_sub_half_uncertainty",
+                "test_type_semantics"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_noul_continuous_suite",
+          "T37 continuous Noul: all 3 sidecar tests under the daily "
+          "gate")
+
+
+def test_trust_gate_suite():
+    """T38 TrustGate calibrated abstention (v5.37) under the daily
+    gate: all four sidecar tests as-is. Pins tier routing by trust,
+    loud abstention without an oracle, oracle delegation, and the audit
+    log as evidence."""
+    from helioslm_v5.tests import test_trust_gate as m
+    expected = {"test_abstain_delegates_to_oracle",
+                "test_log_is_audit_evidence",
+                "test_low_trust_abstains_loud_without_oracle",
+                "test_tiers_route_by_trust"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_trust_gate_suite",
+          "T38 TrustGate: all 4 sidecar tests under the daily gate")
+
+
+def test_trust_gate_v2_suite():
+    """v5.42 TrustGate v2 oracles (Phase 3.2) under the daily gate: all
+    five sidecar tests as-is. Pins the expected-loss threshold, cost-
+    shifted thresholds, the calibration band blocking sharp-but-
+    uncalibrated calls, the uncalibrated loud default, and loud error /
+    escalate contracts."""
+    from helioslm_v5.tests import test_trust_gate_v2 as m
+    expected = {"test_calibration_band_blocks_sharp_calls",
+                "test_costs_shift_threshold",
+                "test_expected_loss_threshold",
+                "test_loud_errors_and_escalate_contract",
+                "test_uncalibrated_loud_default"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_trust_gate_v2_suite",
+          "v5.42 TrustGate v2: all 5 sidecar tests under the daily "
+          "gate")
+
+
+def test_v110_github_pg_suite():
+    """T52 GitHub + PostgreSQL harness plugins (v1.10) under the daily
+    gate: all four sidecar tests as-is. The GitHub API arm runs against
+    a monkeypatched urlopen (no network), the PostgreSQL arm pins the
+    no-driver refusal path."""
+    from helioslm_v5.tests import test_v110_github_pg as m
+    expected = {"test_github_api_json_roundtrip",
+                "test_github_registered",
+                "test_github_requires_token",
+                "test_postgres_requires_driver"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_v110_github_pg_suite",
+          "T52 GitHub/PG plugins: all 4 sidecar tests under the daily "
+          "gate")
+
+
+def test_probe_api_suite():
+    """T84/M5 probe_api oracles (v5.51 refresh) under the daily gate:
+    all five sidecar tests as-is, run against an in-process mock
+    OpenAI-compatible endpoint (no network, no key, no cost). Pins the
+    parameter-degradation ladder with token-usage metering, the honest-
+    None confidence path when logprobs are absent, presets/model
+    listing, and the CLI summary schema."""
+    from helioslm_v5.tests import test_probe_api as m
+    expected = {"test_cli_summary_schema",
+                "test_episode_against_mock",
+                "test_ladder_logprobs_and_meter",
+                "test_no_logprobs_honest_none",
+                "test_presets_and_list_models"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_probe_api_suite",
+          "T84 probe_api: all 5 sidecar tests under the daily gate")
+
+
+def test_trust_gate_clarify_suite():
+    """T86 TrustGate CLARIFY three-state oracles (v5.53 contract) under
+    the daily gate: all five sidecar tests as-is. Measured cold cost
+    ~0.1 s — no fixture, no network, no GPU; the committed-artifact
+    test only READS its checked-in JSON, it never writes the repo."""
+    from helioslm_v5.tests import test_trust_gate_clarify as m
+    expected = {"test_committed_artifact_regenerates_and_registry",
+                "test_complete_and_low_trust_controls_delegate",
+                "test_deferred_loop_and_chat_make_clarify_terminal",
+                "test_invalid_schema_escalates_and_clarify_is_loud",
+                "test_missing_params_route_to_clarify_not_execute"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_trust_gate_clarify_suite",
+          "T86 TrustGate CLARIFY: all 5 sidecar tests under the daily "
+          "gate")
+
+
+def test_zh_tokenizer_coverage_suite():
+    """T114 zh-TW tokenizer coverage report (roadmap TW4) under the
+    daily gate: all three sidecar tests as-is. Measured cold cost
+    ~2 s on this machine (the daily report's ~19 s estimate was not
+    reproduced; two runs measured 1.9 s) — no fixture, no network, no
+    GPU; the report-artifact test only READS the checked-in artifact."""
+    from helioslm_v5.tests import test_zh_tokenizer_coverage as m
+    expected = {"test_eval_text_is_traditional_and_held_out",
+                "test_metric_oracles",
+                "test_report_artifact"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_zh_tokenizer_coverage_suite",
+          "T114 zh-TW tokenizer coverage: all 3 sidecar tests under "
+          "the daily gate")
 
 
 def test_sidecar_coverage_guard():

@@ -584,11 +584,11 @@ As of 2026-10-31:
 
 The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md), and the official releases and the V1–V4 prototypes are in [docs/RELEASES.md](docs/RELEASES.md).
 
-- **v5.287** — HeliosLM V5 official release: `scripts/build_release.py` (sdist, wheel, release notes, SHA-256, ML-DSA-65 post-quantum signature via `scripts/release_sign.py`), [docs/RELEASES.md](docs/RELEASES.md) with V1–V4 history, new model and harness demo GIFs
-- **v5.285** — five more sidecar suites folded into the daily gate (T107 NoPE temperature, T108 p-RoPE+K=V, T115 MOPD, T128 per-layer embeddings, v5.41 LM DecisionHead; 145 folded / 68 exempt, TESTS 261); CHANGELOG records the 2026-12-01 T109/T116 fold (TESTS 254→256) that landed without an entry
-- **v5.284** — harness SFT: procedural term_bench training tasks (#328): 17 verified task families, `heldout="all"` builds replay generated tasks instead of eval tasks; default manifests unchanged
-- **v5.283** — four more harness-plugin sidecar suites folded into the daily gate (T50 agent plugins, T51 extended plugins, T165 spatial plugin, T105 light MTP head; 138 folded / 75 exempt, TESTS 254); CHANGELOG records the 2026-11-30 T58/T49 fold (TESTS 248→250) that landed without an entry
-- **v5.282** — harness SFT held-out split for clean T2 scoring (#327): every 5th term_bench task plus the five scripted long_horizon scenarios kept out of all training rows
+- **v5.292** — five more sidecar suites folded into the daily gate (T37 continuous Noul, T38 TrustGate, v5.42 TrustGate v2, T52 GitHub/PG plugins, T84 probe_api mock endpoint; 155 folded / 63 exempt, TESTS 269)
+- **v5.291** — offline paired evaluation comparison audit (#343): fail-closed provenance/generation/paired-coverage validation before any comparison is reported; 18 dependency-free cases
+- **v5.290** — one-click "Publish release" workflow (#337): verifies SHA256SUMS against the ML-DSA-65 signature, checks every hash, then `gh release create`
+- **v5.289** — harness SFT: generated Python bug-fix trajectories (swe_gen) (#336), same generate-verify-isolate discipline as term_bench_gen
+- **v5.288** — term_bench: binary command output no longer crashes a run (#335)
 
 ## License
 
