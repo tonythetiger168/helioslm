@@ -1348,6 +1348,8 @@ FOLDED_SIDECARS = {
     "test_mlx_mac": "test_mlx_mac_suite",
     # serving load test + monitoring stack (v5.249): file parse + pure math
     "test_serving_monitoring": "test_serving_monitoring_suite",
+    # docs/runs acceptance reports (v5.293): file parse, folded the day it landed
+    "test_run_reports": "test_run_reports_suite",
     # v5.251 (2026-11-06): daily-maintenance backlog triage
     "test_teacher_license_audit": "test_teacher_license_audit_suite",
     "test_pretrain_pilot": "test_pretrain_pilot_suite",
@@ -1623,6 +1625,25 @@ def test_worker_launch_env_suite():
     _pass("test_worker_launch_env_suite",
           "worker.env.example: helioslm, MTP x4, len 16384, "
           "16 seqs, no quant, no secret")
+
+
+def test_run_reports_suite():
+    """docs/runs acceptance reports (T2, HDL route A1), v5.293.
+
+    Folded the day it landed: plain functions that read checked-in
+    Markdown, no fixtures, no socket.
+    """
+    from helioslm_v5.tests import test_run_reports as m
+    expected = {"test_reports_listed_in_index",
+                "test_each_report_pins_a_checkpoint_sha256",
+                "test_a1_report_hashes_are_well_formed",
+                "test_reports_keep_public_text_rules"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_run_reports_suite",
+          "docs/runs: 2 reports indexed, checkpoint sha256 pinned, "
+          "A1 hash table well formed")
 
 
 def test_serving_monitoring_suite():
