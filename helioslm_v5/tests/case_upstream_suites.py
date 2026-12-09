@@ -1284,6 +1284,14 @@ def test_kv_cache_analytic_suite():
 # forward (same class as test_option_matrix's ~47 s). test_v13_mid_model
 # stays EXEMPT per the test_v14_qwen precedent: it loud-SKIPs without a
 # mid checkpoint and loads a real model where one exists.
+# 2026-12-09 limitations round: test_trust_gate_clarify (T86 TrustGate
+# CLARIFY three-state oracles) and test_zh_tokenizer_coverage (T114
+# zh-TW tokenizer coverage report) moved from EXEMPT to FOLDED — plain
+# zero-fixture functions, ~2 s combined cold on CPU (clarify ~0.06 s,
+# coverage ~1.9 s measured twice; the daily report's ~19 s estimate for
+# the coverage suite was not reproduced on this machine). Count check:
+# EXEMPT_SIDECARS actually held 63 entries after the v5.292 round (its
+# banner says 62 — one entry drifted); it is now 61 files.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1547,6 +1555,12 @@ FOLDED_SIDECARS = {
     "test_trust_gate_v2": "test_trust_gate_v2_suite",
     "test_v110_github_pg": "test_v110_github_pg_suite",
     "test_probe_api": "test_probe_api_suite",
+    # limitations round 2026-12-09: T86 TrustGate CLARIFY three-state
+    # oracles (~0.1 s cold) / T114 zh-TW tokenizer coverage report
+    # (~2 s measured cold; the daily report's ~19 s estimate was not
+    # reproduced)
+    "test_trust_gate_clarify": "test_trust_gate_clarify_suite",
+    "test_zh_tokenizer_coverage": "test_zh_tokenizer_coverage_suite",
 }
 
 # Pre-guard legacy backlog (2026-11-02 snapshot), NOT yet triaged for
@@ -1585,11 +1599,11 @@ EXEMPT_SIDECARS = {
     'test_rtllm_bench', 'test_selfgen_meta',
     'test_smebu_sandwich', 'test_std_bench', 'test_swarm_parallel',
     'test_term_bench',
-    'test_toy_bpe', 'test_trust_gate_clarify',
+    'test_toy_bpe',
     'test_tw_bench', 'test_uvm_bench',
     'test_v13_mid_model', 'test_v14_qwen',
     'test_v533_mid', 'test_v5_cases',
-    'test_web_ui', 'test_web_ui_v2', 'test_zh_tokenizer_coverage',
+    'test_web_ui', 'test_web_ui_v2',
     'test_zh_train_speed',
 }
 
@@ -4272,6 +4286,43 @@ def test_probe_api_suite():
         getattr(m, name)()
     _pass("test_probe_api_suite",
           "T84 probe_api: all 5 sidecar tests under the daily gate")
+
+
+def test_trust_gate_clarify_suite():
+    """T86 TrustGate CLARIFY three-state oracles (v5.53 contract) under
+    the daily gate: all five sidecar tests as-is. Measured cold cost
+    ~0.1 s — no fixture, no network, no GPU; the committed-artifact
+    test only READS its checked-in JSON, it never writes the repo."""
+    from helioslm_v5.tests import test_trust_gate_clarify as m
+    expected = {"test_committed_artifact_regenerates_and_registry",
+                "test_complete_and_low_trust_controls_delegate",
+                "test_deferred_loop_and_chat_make_clarify_terminal",
+                "test_invalid_schema_escalates_and_clarify_is_loud",
+                "test_missing_params_route_to_clarify_not_execute"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_trust_gate_clarify_suite",
+          "T86 TrustGate CLARIFY: all 5 sidecar tests under the daily "
+          "gate")
+
+
+def test_zh_tokenizer_coverage_suite():
+    """T114 zh-TW tokenizer coverage report (roadmap TW4) under the
+    daily gate: all three sidecar tests as-is. Measured cold cost
+    ~2 s on this machine (the daily report's ~19 s estimate was not
+    reproduced; two runs measured 1.9 s) — no fixture, no network, no
+    GPU; the report-artifact test only READS the checked-in artifact."""
+    from helioslm_v5.tests import test_zh_tokenizer_coverage as m
+    expected = {"test_eval_text_is_traditional_and_held_out",
+                "test_metric_oracles",
+                "test_report_artifact"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_zh_tokenizer_coverage_suite",
+          "T114 zh-TW tokenizer coverage: all 3 sidecar tests under "
+          "the daily gate")
 
 
 def test_sidecar_coverage_guard():

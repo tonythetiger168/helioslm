@@ -560,6 +560,11 @@ TESTS = [
     case_upstream_suites.test_trust_gate_v2_suite,
     case_upstream_suites.test_v110_github_pg_suite,
     case_upstream_suites.test_probe_api_suite,
+    # limitations round (2026-12-09): T86 TrustGate CLARIFY oracles and
+    # T114 zh-TW tokenizer coverage report (~2 s cold combined, no
+    # fixtures, no network).
+    case_upstream_suites.test_trust_gate_clarify_suite,
+    case_upstream_suites.test_zh_tokenizer_coverage_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
