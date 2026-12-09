@@ -83,8 +83,10 @@ def build(out: Path, repo: Path = REPO, sign_key: Path | None = None) -> list[Pa
     if target == build_dir.resolve() or (
         target.is_relative_to(clean_root)
         and target != clean_root
-        and (target.relative_to(clean_root).parts[0] == "build"
-             or target.relative_to(clean_root).parts[0].endswith(".egg-info"))
+        # Conservatively reject case aliases on every OS so paths accepted
+        # on POSIX cannot become cleanup targets on Windows.
+        and (target.relative_to(clean_root).parts[0].casefold() == "build"
+             or target.relative_to(clean_root).parts[0].casefold().endswith(".egg-info"))
     ):
         raise SystemExit("Release output must not be inside setuptools scratch directories")
     existing = list(repo.glob("*.egg-info"))

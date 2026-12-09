@@ -755,3 +755,10 @@ unexpected or missing returned ID marks `model_identity.status` as `mismatch`
 and suppresses `cost_per_correct_usd`; the billed model's token cost remains
 visible. Without an allowlist identity is `unverified`. A matching returned
 name alone cannot prove the actual weights or detect a hidden provider fallback.
+
+For paired generation evaluations, `examples/analyze_eval_comparison.py` checks
+declared checkpoint/tokenizer/data/prompt hashes, harness/grader revisions,
+thinking mode, sampling settings, token caps and every planned question/seed/sample.
+Missing metadata or attempts block comparison; empty/error attempts remain in the
+denominator and unobserved metrics stay unknown. Fixture correctness scores are
+suppressed. See [the offline comparison schema and commands](docs/EVAL_COMPARISON.md).

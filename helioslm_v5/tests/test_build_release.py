@@ -112,7 +112,9 @@ def test_published_release_public_key_is_mldsa65():
                       mldsa.MLDSA65PublicKey)
     assert m.KEY_NAME in pem.name
 
-def test_build_keeps_existing_local_build_products(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["build", "unrelated.egg-info"])
+@pytest.mark.parametrize("kind", ["directory", "file", "symlink"])
+def test_build_keeps_existing_local_build_products(tmp_path, monkeypatch, name, kind):
     import sys
     from types import SimpleNamespace
 
@@ -126,19 +128,37 @@ def test_build_keeps_existing_local_build_products(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     (repo / "helioslm_v5").mkdir(parents=True)
     (repo / "helioslm_v5" / "version.py").write_text('__version__ = "5.287"\n')
-    for name in ("build", "unrelated.egg-info"):
-        target = repo / name
+    target = repo / name
+    canary = b"existing local output"
+    if kind == "directory":
         target.mkdir()
-        (target / "keep").write_bytes(b"existing local output")
+        (target / "keep").write_bytes(canary)
+    elif kind == "file":
+        target.write_bytes(canary)
+    else:
+        try:
+            target.symlink_to(tmp_path / "missing", target_is_directory=True)
+        except OSError:
+            pytest.skip("creating symlinks is not permitted on this host")
 
     out = tmp_path / "release"
     with pytest.raises(SystemExit, match="left untouched"):
         _mod().build(out, repo)
     assert not out.exists()
-    for name in ("build", "unrelated.egg-info"):
-        assert (repo / name / "keep").read_bytes() == b"existing local output"
+    if kind == "directory":
+        assert (target / "keep").read_bytes() == canary
+    elif kind == "file":
+        assert target.read_bytes() == canary
+    else:
+        assert target.is_symlink()
+        assert target.readlink() == tmp_path / "missing"
 
-def test_build_rejects_release_output_inside_cleanup_tree(tmp_path, monkeypatch):
+
+@pytest.mark.parametrize("output", [
+    "build", "build/release", "anything.egg-info/release",
+    "BUILD/release", "anything.EGG-INFO/release",
+])
+def test_build_rejects_release_output_inside_cleanup_tree(tmp_path, monkeypatch, output):
     import sys
     from types import SimpleNamespace
 
@@ -151,7 +171,83 @@ def test_build_rejects_release_output_inside_cleanup_tree(tmp_path, monkeypatch)
     ))
     (tmp_path / "helioslm_v5").mkdir()
     (tmp_path / "helioslm_v5" / "version.py").write_text('__version__ = "5.287"\n')
-    for output in ("build/release", "anything.egg-info/release"):
-        with pytest.raises(SystemExit, match="scratch directories"):
-            _mod().build(tmp_path / output, tmp_path)
+    with pytest.raises(SystemExit, match="scratch directories"):
+        _mod().build(tmp_path / output, tmp_path)
     assert len(list(tmp_path.iterdir())) == 1
+
+
+@pytest.mark.parametrize("failure", [None, "sdist", "wheel"])
+@pytest.mark.parametrize("inside", [False, True])
+def test_build_cleans_only_new_scratch_products(tmp_path, monkeypatch, failure, inside):
+    """A fake backend checks lifecycle without installing/building a package."""
+    import os
+    import sys
+    from types import SimpleNamespace
+
+    repo = tmp_path / "repo"
+    (repo / "helioslm_v5").mkdir(parents=True)
+    (repo / "helioslm_v5" / "version.py").write_text('__version__ = "5.287"\n')
+    (repo / "docs").mkdir()
+    (repo / "docs" / "RELEASES.md").write_text("## V5 v{version}\nNotes\n")
+    canary = repo / "keep"
+    canary.write_bytes(b"unrelated")
+    out = (repo if inside else tmp_path) / "release"
+    calls = []
+
+    def backend(stage, filename):
+        def run(destination):
+            assert Path.cwd() == repo
+            calls.append(stage)
+            for name in ("build", "helioslm.egg-info"):
+                (repo / name).mkdir(exist_ok=True)
+                (repo / name / "generated").write_bytes(b"temporary")
+            if failure == stage:
+                raise RuntimeError(f"backend {stage} failed")
+            (Path(destination) / filename).write_bytes(b"abc")
+            return filename
+        return run
+
+    monkeypatch.setitem(sys.modules, "setuptools", SimpleNamespace(
+        __version__="84.0", build_meta=SimpleNamespace(
+            build_sdist=backend("sdist", "helioslm.tar.gz"),
+            build_wheel=backend("wheel", "helioslm.whl"))))
+    cwd = os.getcwd()
+    if failure:
+        with pytest.raises(RuntimeError, match=f"backend {failure} failed"):
+            _mod().build(out, repo)
+        assert not list(out.iterdir())
+    else:
+        files = _mod().build(out, repo)
+        assert {p.name for p in files} == {
+            "helioslm.tar.gz", "helioslm.whl", "RELEASE_NOTES.md", "SHA256SUMS.txt"}
+        # SHA-256's standard 'abc' known vector is independent of sha256sums().
+        digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        sums = (out / "SHA256SUMS.txt").read_text().splitlines()
+        for name in ("helioslm.tar.gz", "helioslm.whl"):
+            assert (out / name).read_bytes() == b"abc"
+            assert f"{digest}  {name}" in sums
+        assert (out / "RELEASE_NOTES.md").read_text() == "## V5 v5.287\nNotes\n"
+    assert calls == (["sdist"] if failure == "sdist" else ["sdist", "wheel"])
+    assert os.getcwd() == cwd
+    assert not (repo / "build").exists()
+    assert not list(repo.glob("*.egg-info"))
+    assert canary.read_bytes() == b"unrelated"
+
+def test_committed_release_files_verify():
+    """v5.290: every release/v<version>/ folder that the Publish release
+    workflow can publish verifies against the published public key and
+    its own SHA256SUMS, and names a full commit SHA to tag."""
+    import re
+    m = _signer()
+    pub = REPO / "docs" / "release-signing" / "helioslm-release-mldsa65.pub.pem"
+    dirs = sorted((REPO / "release").glob("v*"))
+    assert dirs, "no release/v<version>/ folder"
+    for d in dirs:
+        sums = d / "SHA256SUMS.txt"
+        assert m.verify(pub, sums, d / "SHA256SUMS.txt.mldsa65.sig"), d
+        for line in sums.read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            data = (d / name).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == digest, name
+        assert re.fullmatch(r"[0-9a-f]{40}", (d / "COMMIT").read_text().strip())
+        assert not list(d.glob("*.key*")), "private key must never be committed"
