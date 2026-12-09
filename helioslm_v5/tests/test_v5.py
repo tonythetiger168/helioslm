@@ -551,6 +551,15 @@ TESTS = [
     # needed on Windows (~5 s cold + one torch import).
     case_upstream_suites.test_logit_kd_suite,
     case_upstream_suites.test_local_artifact_tools_suite,
+    # daily-maintenance round (2026-12-09): five more sidecars folded —
+    # T37 continuous Noul, T38 TrustGate, v5.42 TrustGate v2, T52
+    # GitHub/PG plugins, T84 probe_api mock endpoint (~14 s cold
+    # combined).
+    case_upstream_suites.test_noul_continuous_suite,
+    case_upstream_suites.test_trust_gate_suite,
+    case_upstream_suites.test_trust_gate_v2_suite,
+    case_upstream_suites.test_v110_github_pg_suite,
+    case_upstream_suites.test_probe_api_suite,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 
