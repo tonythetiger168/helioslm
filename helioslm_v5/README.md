@@ -1,5 +1,16 @@
-# HeliosLM v5.285 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.292 - DeepSeek/K3-Style Architecture
 
+v5.292 (2026-12-09): five more sidecars folded into the mandated daily
+gate (test_noul_continuous/T37, test_trust_gate/T38,
+test_trust_gate_v2/v5.42, test_v110_github_pg/T52, test_probe_api/T84;
+155 folded / 63 exempt, TESTS 269, ~14 s cold combined on CPU).
+test_v533_mid stays EXEMPT per the v5.274 discipline (~46 s cold
+building a real 360M mid-model forward); test_v13_mid_model stays
+EXEMPT per the test_v14_qwen precedent (loud-SKIP without a mid
+checkpoint, real load with one). The 2026-12-02..08 upstream week
+(v5.286-v5.291: term_bench generator v2, official release package +
+signed publish workflow, swe_gen trajectories, eval comparison audit)
+has its own CHANGELOG entries.
 v5.285 (2026-12-02): five more sidecars folded into the mandated daily
 gate (test_nope_temperature/T107, test_global_prope_kv/T108,
 test_mopd/T115, test_ple/T128, test_lm_decision_head/v5.41; 145 folded /

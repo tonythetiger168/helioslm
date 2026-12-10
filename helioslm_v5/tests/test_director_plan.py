@@ -121,3 +121,39 @@ def test_vehicle_wire_time_bounds(end_ms, status):
     result = evaluate_vehicle_direction(shot, observation, expected_actor_id='actor')
     assert result['status'] == status
     assert result['physics_status'] == 'unknown'
+
+
+def test_vehicle_coordinate_invariance_and_host_binding():
+    """Independent axis fixtures: moving the world cannot change direction.
+
+    Expected labels come from the signed axis motion, not the production
+    cosine calculation. A local pass never becomes full physics approval.
+    """
+    from helioslm_v5.agent.vehicle_motion_oracle import evaluate_vehicle_direction
+
+    shot = dict(SHOT, rules=['vehicle_motion'])
+    bindings = {k: shot[k] for k in
+                ('shot_id', 'scene_id', 'asset_sha256', 'start_ms', 'end_ms')}
+    for gear in ('forward', 'reverse'):
+        for direction in (-1, 0, 1):
+            expected = ('unknown' if direction == 0 else
+                        'pass' if (direction == 1) == (gear == 'forward') else 'fail')
+            heading = [1, 0, 0]
+            displacement = [direction, 1 if direction == 0 else 0, 0]
+            for _ in range(4):
+                for origin in ([0, 0, 0], [10, -7, 4]):
+                    observation = dict(bindings, actor_id='actor',
+                                       version='world-physics-v1', coordinate_space='world_m',
+                                       calibrated=True, straight_segment=True, gear=gear,
+                                       start_position=origin, heading=heading,
+                                       end_position=[a + b for a, b in zip(origin, displacement)])
+                    result = evaluate_vehicle_direction(shot, observation, expected_actor_id='actor')
+                    assert result['status'] == expected, (gear, direction, origin, heading)
+                    assert result['physics_status'] == 'unknown'
+                    for field, bad in [('actor_id', 'other'), ('asset_sha256', 'b' * 64),
+                                       ('coordinate_space', 'camera'), ('calibrated', False)]:
+                        rejected = evaluate_vehicle_direction(
+                            shot, dict(observation, **{field: bad}), expected_actor_id='actor')
+                        assert rejected['status'] == rejected['physics_status'] == 'unknown'
+                heading = [-heading[1], heading[0], heading[2]]
+                displacement = [-displacement[1], displacement[0], displacement[2]]

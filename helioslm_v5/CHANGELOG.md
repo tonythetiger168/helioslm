@@ -1,5 +1,66 @@
 # HeliosLM v5 Changelog
 
+## v5.293 (2026-12-09) - run acceptance reports for T2 and HDL route A1
+
+Documentation only; no model or runtime change.
+
+- Add `docs/runs/` with `T2_EPOCH_REPORT.md` (T2 one-epoch format SFT:
+  GPU, cost, anchors, checkpoint SHA-256, format smoke) and
+  `HDL_ROUTE_A1_REPORT.md` (route A prune + KD smoke: s/step, KL curve,
+  reload check, checkpoint and log SHA-256; short A2 outcome and the
+  decision to stop before A3). Both report run health only, not capability.
+- `tests/test_run_reports.py` checks the index lists both reports, each
+  pins a checkpoint SHA-256, the A1 hash table is well formed, and the
+  public-text rules hold.
+## v5.292 (2026-12-09) - five more sidecar folds (T37/T38/T52/T84/TrustGate-v2)
+
+Daily-maintenance release. TESTS 264 -> 269; sidecar backlog 67 -> 62.
+
+Bookkeeping note: the 2026-12-02 limitations round (8bfd80f, T125
+logit-KD fold + TokenShard/KDShard close() memmap hygiene, TESTS 261 ->
+262) and the weeks' release tooling (#330 offline artifact checks,
+#333/#337/#334 release v5.287 package + signed publish workflow, #335
+binary command output fix, #332/#336 term_bench generator v2 + swe_gen,
+#343 eval comparison audit, #345 unreported-token distinction) all
+landed between daily entries; the versioned ones have their own
+CHANGELOG entries.
+
+Test folds (all plain zero-fixture functions, drift-guard +
+call-through wrappers; measured cold on CPU 2026-12-09, ~14 s
+combined):
+
+- test_noul_continuous (T37 continuous Noul: convergence + Brier,
+  sub-half uncertainty floor, type semantics; ~3.2 s).
+- test_trust_gate (T38 TrustGate calibrated abstention: tier routing,
+  loud abstention without oracle, audit log; ~8.0 s).
+- test_trust_gate_v2 (v5.42 Phase 3.2: expected-loss threshold,
+  cost-shifted thresholds, calibration band; <0.1 s).
+- test_v110_github_pg (T52 GitHub+PostgreSQL plugins: monkeypatched
+  urlopen, no network; no-driver refusal; <0.1 s).
+- test_probe_api (T84/M5 probe_api against an in-process mock endpoint:
+  parameter-degradation ladder with token-usage metering, honest-None
+  confidence, CLI summary schema; ~2.8 s).
+
+Evaluated and left EXEMPT: test_v533_mid (~46 s cold building a real
+360M mid-model forward — same class as test_option_matrix per the
+v5.274 discipline); test_v13_mid_model (loud-SKIP without a mid
+checkpoint, real model load with one — test_v14_qwen precedent);
+test_build_release (pytest-shaped).
+
+## v5.291 (2026-12-07) - offline paired evaluation comparison audit
+
+- Add `eval/eval_comparison.py` and `examples/analyze_eval_comparison.py`:
+  validate declared provenance, generation settings and paired attempt coverage
+  before reporting a comparison. Differences need explicit controls; equal-budget
+  comparisons cannot waive a changed output cap. Missing grades block comparison;
+  empty/error attempts are failures, while truncated/repeated attempts retain their
+  grades and remain in the denominator. Missing token/repetition observations stay
+  unknown. Schema fixtures never yield correctness scores.
+- Document schema, exit codes and evidence limits in `docs/EVAL_COMPARISON.md`.
+  Add 18 dependency-free unittest cases and fold their exact method set into the
+  daily registry as well as pytest. No model quality or speed gain is claimed;
+  this audits saved declarations and outcomes, not actual weights or settings.
+
 ## v5.290 (2026-12-04) - one-click "Publish release" workflow (release-v5.287)
 
 Release tooling only; no model or runtime change.
