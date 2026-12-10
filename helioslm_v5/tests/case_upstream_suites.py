@@ -561,16 +561,22 @@ def test_long_horizon_bench_suite():
     seven negative controls are each caught; run_suite is deterministic
     and matches the committed artifact byte-for-byte; breaking the
     correct policy or un-catching a control fails loudly;
-    evaluate_policy reports rates. The module-scoped `suite` fixture is
-    called once here and its return value passed in; monkeypatch gets
-    the _MonkeyPatch stand-in (undo in finally)."""
+    evaluate_policy reports rates. The optional #218 daily-life pack adds
+    five original synthetic tasks, six negative controls, a deterministic
+    timeout retry and an approval-boundary oracle. The module-scoped
+    fixtures are called once here and their return values passed in;
+    monkeypatch gets the _MonkeyPatch stand-in (undo in finally)."""
     from helioslm_v5.tests import test_long_horizon_bench as m
     expected = {"test_correct_policy_solves_everything",
                 "test_negative_controls_are_caught",
                 "test_deterministic_and_matches_artifact",
                 "test_suite_fails_when_correct_policy_breaks",
                 "test_suite_fails_when_a_control_is_not_caught",
-                "test_evaluate_policy_reports_rates"}
+                "test_evaluate_policy_reports_rates",
+                "test_daily_life_reference_policy_and_approval_boundary",
+                "test_daily_life_negative_controls_are_caught",
+                "test_daily_life_fixture_oracle_recomputes_expected_results",
+                "test_daily_life_deterministic_and_matches_artifact"}
     _drift_guard(m, expected)
     # Real pytest wraps fixture functions so direct calls fail; unwrap
     # (_fixture_function) in that case. Under the shim the decorator is
@@ -588,8 +594,14 @@ def test_long_horizon_bench_suite():
         finally:
             mp.undo()
     m.test_evaluate_policy_reports_rates()
+    daily_fn = getattr(m.daily_suite, "_fixture_function", m.daily_suite)
+    daily = daily_fn()
+    m.test_daily_life_reference_policy_and_approval_boundary(daily)
+    m.test_daily_life_negative_controls_are_caught(daily)
+    m.test_daily_life_fixture_oracle_recomputes_expected_results()
+    m.test_daily_life_deterministic_and_matches_artifact(daily)
     _pass("test_long_horizon_bench_suite",
-          "#174 long-horizon bench: all 6 sidecar tests (module fixture "
+          "#174/#218 outcome benches: all 10 sidecar tests (module fixtures "
           "called once, monkeypatch stand-in) under the daily gate")
 
 
