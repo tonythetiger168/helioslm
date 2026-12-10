@@ -1308,6 +1308,7 @@ def test_kv_cache_analytic_suite():
 # ---------------------------------------------------------------------------
 
 FOLDED_SIDECARS = {
+    "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
     "test_eval_comparison": "test_eval_comparison_suite",
@@ -4170,6 +4171,34 @@ def test_logit_kd_suite():
     _pass("test_logit_kd_suite",
           "T125 logit KD: all 10 sidecar tests under the daily gate "
           "(memmap close() fix included)")
+
+
+def test_director_plan_suite():
+    """Run all director-plan structural checks in the daily CPU gate."""
+    from helioslm_v5.tests import test_director_plan as m
+    expected = {"test_valid_is_not_physics_approval", "test_invalid_shot",
+                "test_duplicate_shot", "test_missing_host_evidence",
+                "test_vehicle_direction_oracle", "test_director_wire_time_bounds",
+                "test_vehicle_wire_time_bounds",
+                "test_vehicle_coordinate_invariance_and_host_binding"}
+    _drift_guard(m, expected)
+    parameterized = {
+        "test_invalid_shot": ("field,value", 8),
+        "test_director_wire_time_bounds": ("end_ms,accepted", 3),
+        "test_vehicle_wire_time_bounds": ("end_ms,status", 3),
+    }
+    for name, (signature, count) in parameterized.items():
+        fn = getattr(m, name)
+        marks = fn.pytestmark
+        assert len(marks) == 1 and marks[0].name == "parametrize", name
+        assert marks[0].args[0] == signature and not marks[0].kwargs, name
+        cases = marks[0].args[1]
+        assert len(cases) == count, name
+        for args in cases:
+            fn(*args)
+    for name in sorted(expected - parameterized.keys()):
+        getattr(m, name)()
+    _pass("test_director_plan_suite", "19 director/vehicle tests, 48 axis fixtures + 192 host-binding negatives")
 
 
 def test_local_artifact_tools_suite():

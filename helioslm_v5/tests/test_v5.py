@@ -552,6 +552,7 @@ TESTS = [
     # KD, folded with the TokenShard/KDShard memmap close() fix it
     # needed on Windows (~5 s cold + one torch import).
     case_upstream_suites.test_logit_kd_suite,
+    case_upstream_suites.test_director_plan_suite,
     case_upstream_suites.test_local_artifact_tools_suite,
     # daily-maintenance round (2026-12-09): five more sidecars folded —
     # T37 continuous Noul, T38 TrustGate, v5.42 TrustGate v2, T52

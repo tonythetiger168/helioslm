@@ -13,7 +13,7 @@ jobs:
     # caught the test_v116_robot.py syntax error that reached main.
     # Rules live in .flake8 (also unused imports/locals, F401/F841/F811/F541).
     name: Syntax Gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,7 +37,9 @@ jobs:
 
   test-v5:
     name: Test v5 Suite (py${{ matrix.python }})
-    runs-on: ubuntu-latest
+    # ubuntu-latest moved to 26.04; its apt sources could not resolve
+    # iverilog (run 48448345544). Keep the HDL/CVDP gates on 24.04.
+    runs-on: ubuntu-24.04
     # Longest successful test-v5 job in the last 40 ci.yml runs was 9.2 min
     # (py3.12, run 41798881522, 2026-11-04). 20 is a bit over 2x that.
     timeout-minutes: 20
@@ -101,7 +103,7 @@ jobs:
 
   build-release:
     name: Build Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [syntax-gate, test-v5]
     if: github.ref == 'refs/heads/main'
     steps:

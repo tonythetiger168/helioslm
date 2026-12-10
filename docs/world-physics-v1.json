@@ -1,0 +1,51 @@
+{
+  "version": "world-physics-v1",
+  "defaultProfile": "realistic",
+  "profiles": [
+    "realistic",
+    "historical",
+    "wuxia",
+    "xianxia",
+    "fantasy",
+    "sci_fi",
+    "space",
+    "mythological",
+    "cartoon",
+    "custom"
+  ],
+  "ruleIds": [
+    "identity_unique",
+    "optics",
+    "body_contact",
+    "vehicle_motion",
+    "road_environment",
+    "flight_motion",
+    "scene_continuity",
+    "voice_dialogue",
+    "world_exception"
+  ],
+  "rules": {
+    "identity_unique": "Distinct physical faces; extras differ from cast and one another; optical duplicates require evidence.",
+    "optics": "Reflection/refraction match geometry and synchronized motion.",
+    "body_contact": "Anatomy, balance, contact, gravity, collision and material behavior.",
+    "vehicle_motion": "Heading, gear, ground-relative travel, steering, traction and inertia; scripted reverse allowed; compensate camera motion.",
+    "road_environment": "Lane direction, grade, curve, friction, weather, bridge and ramp topology.",
+    "flight_motion": "Lift or declared mechanism, trajectory, attitude, propulsion and environment.",
+    "scene_continuity": "Preserve geometry, identity, world positions, lighting and causality across cuts.",
+    "voice_dialogue": "Exact speaker, words, language, voice and timing; separate SFX/music.",
+    "world_exception": "Reality by default; explicit scoped story ability only; never blanket waive QA."
+  },
+  "review": {
+    "windowMs": 1000,
+    "status": [
+      "pass",
+      "fail",
+      "unknown",
+      "not_applicable"
+    ],
+    "requireAssetSha256": true,
+    "unknownBlocks": true
+  },
+  "exceptionPolicy": "Trusted actor, shot, action, rule and evidence required. Model-generated claims are not approvals.",
+  "trainingPolicy": "Evaluation access does not imply training rights. Existing source/license gates remain mandatory."
+}
