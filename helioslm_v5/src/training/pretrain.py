@@ -123,7 +123,9 @@ def count_params(model):
             emb += n
         if ".experts." in name:
             routed += n
-    frac = cfg.moe.num_activated_experts / cfg.moe.num_experts
+    moe = getattr(cfg, "moe", None)
+    # models without routed experts (e.g. examples/native_05b.NativeLM)
+    frac = (moe.num_activated_experts / moe.num_experts) if moe else 1.0
     return {"total": total, "embedding": emb,
             "non_embedding": total - emb,
             "active": int(total - routed * (1 - frac))}
@@ -443,7 +445,7 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
              clip=1.0, eval_every=100, eval_windows=50, ckpt_every=100,
              seed=0, device="cpu", dtype=torch.float32, bytes_per_token=1.0,
              peak_flops=None, compile_model=False, init_from=None,
-             kd_alpha=0.5, ce_chunk=0, log=print):
+             kd_alpha=0.5, ce_chunk=0, model_factory=None, log=print):
     """Train (or resume) to ``steps`` optimizer steps. Returns the summary.
 
     Resume: if ``<out_dir>/ckpt.pt`` exists, model and optimizer state and
@@ -470,6 +472,12 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     ``(1 - kd_alpha) * CE + kd_alpha * sparse_kd_loss``; positions
     without a target contribute CE only. ``kd_loss`` is logged.
 
+    ``model_factory`` (v5.294): a callable ``cfg -> nn.Module`` used in
+    place of ``HeliosLMv5(cfg)``, for the native from-scratch model
+    (``examples/native_pretrain.py``). The module's ``forward(x)`` must
+    return a tuple whose first item is the logits; ``ce_chunk`` needs
+    the HeliosLMv5 interface and is refused with a factory.
+
     A non-finite accumulated loss or gradient norm stops the run before
     ``opt.step`` and the router-bias update, so the weights and any
     checkpoint stay as they were. The summary's ``stopped`` is
@@ -493,7 +501,10 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     out.mkdir(parents=True, exist_ok=True)
     device = torch.device(device)
     torch.manual_seed(seed)
-    model = HeliosLMv5(cfg).to(device)
+    if model_factory is not None and ce_chunk:
+        raise ValueError("ce_chunk needs the HeliosLMv5 model, not model_factory")
+    model = (HeliosLMv5(cfg) if model_factory is None
+             else model_factory(cfg)).to(device)
     decay = [p for n, p in model.named_parameters()
              if p.requires_grad and p.dim() >= 2]
     no_decay = [p for n, p in model.named_parameters()

@@ -1323,6 +1323,7 @@ FOLDED_SIDECARS = {
     'test_native_05b': 'test_native_groundwork_suite',
     'test_native_cpu_runner': 'test_native_groundwork_suite',
     'test_native_corpus_review_audit': 'test_native_groundwork_suite',
+    'test_native_pretrain': 'test_native_pretrain_suite',
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -4524,3 +4525,24 @@ def test_native_groundwork_suite():
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
     _pass('test_native_groundwork_suite', '22 CPU cases; CUDA validated separately')
+
+
+def test_native_pretrain_suite():
+    """v5.294 bounded, resumable native pretraining (tiny CPU runs)."""
+    import torch
+    from helioslm_v5.tests import test_native_pretrain as m
+    names = {'test_chunked_and_killed_runs_match_uninterrupted',
+             'test_mismatched_resume_is_refused',
+             'test_bounds_stop_without_skipping',
+             'test_bench_reports_capacity_and_cleans_up',
+             'test_pretrain_factory_interface'}
+    _drift_guard(m, names)
+    threads, rng = torch.get_num_threads(), torch.get_rng_state()
+    try:
+        for name in sorted(names):
+            with tempfile.TemporaryDirectory() as directory:
+                getattr(m, name)(Path(directory))
+    finally:
+        torch.set_num_threads(threads)
+        torch.set_rng_state(rng)
+    _pass('test_native_pretrain_suite', '5 CPU cases: exact resume, identity refusal, bounds, bench')

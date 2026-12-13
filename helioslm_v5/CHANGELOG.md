@@ -1,5 +1,29 @@
 # HeliosLM v5 Changelog
 
+## v5.294 (2026-12-13) - bounded, resumable trainer for the native model
+
+PR 2 of `docs/NATIVE_05B_DELIVERY_PLAN_20261213.md` (#348): a trainer for the
+native from-scratch model. No model weights, data or paid runs included.
+
+- `examples/native_pretrain.py` trains `examples/native_05b.NativeLM`
+  (random initialization) with the existing `pretrain()` loop: AdamW,
+  cosine/WSD LR, bf16 autocast on CUDA, held-out bits per byte,
+  uint16 `train.bin`/`val.bin` shards. Batches are a function of
+  (seed, step), so the step counter is the data cursor and a kill +
+  rerun continues exactly.
+- Bounds: `--steps`, `--max-hours` (stops at the next checkpoint
+  boundary), `--min-free-gb`. A run stops; it never skips a step.
+- `identity.json` (config, shard size + head/tail digests, tokenizer
+  digest, seed, batch shape, LR plan, source digests) is written on the
+  first start; a mismatched resume, or a checkpoint without an identity,
+  is refused. `--steps` may grow; `--schedule-total` fixes the LR plan.
+- `--bench-steps N`: capacity probe (tokens/s, peak memory, checkpoint
+  size, reload seconds) in a scratch directory.
+- `pretrain()` gains `model_factory` (default unchanged: `HeliosLMv5`);
+  `count_params` handles models without routed experts.
+- `tests/test_native_pretrain.py` (5 CPU cases: chunked and killed runs
+  bitwise equal an uninterrupted run, identity refusals, bounds, bench,
+  factory interface), folded into the daily gate.
 ## v5.293 (2026-12-09) - run acceptance reports for T2 and HDL route A1
 
 Documentation only; no model or runtime change.
