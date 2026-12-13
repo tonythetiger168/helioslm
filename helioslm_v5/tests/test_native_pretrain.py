@@ -25,11 +25,12 @@ def make_data(tmp_path):
     return d
 
 
-def args(data, out, *extra, steps=4, total=4, ckpt=4):
+def args(data, out, *extra, steps=4, total=4, ckpt=4, chunk=None):
     torch.set_num_threads(1)
     return parser().parse_args(["--data", str(data), "--out", str(out), *TINY,
                                 "--steps", str(steps), "--schedule-total", str(total),
-                                "--ckpt-every", str(ckpt), *extra])
+                                "--ckpt-every", str(ckpt),
+                                "--chunk-steps", str(chunk or ckpt), *extra])
 
 
 def weights(out):
@@ -106,3 +107,13 @@ def test_pretrain_factory_interface(tmp_path):
         with pytest.raises(ValueError, match="ce_chunk"):
             pretrain(cfg, tr, va, tmp_path / "c", steps=1, batch=1, seq=8,
                      ce_chunk=4, model_factory=NativeTrainLM)
+
+
+def test_chunks_resume_from_cpu_and_match(tmp_path):
+    data = make_data(tmp_path)
+    one = tmp_path / "one"
+    train(args(data, one), log=lambda *_: None)
+    lines = []
+    train(args(data, tmp_path / "c", ckpt=1, chunk=2), log=lines.append)
+    assert sum("resumed at step" in str(x) for x in lines) == 1   # chunks 0-2, 2-4
+    same_state(weights(one), weights(tmp_path / "c"))

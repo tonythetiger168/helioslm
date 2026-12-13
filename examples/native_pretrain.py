@@ -14,8 +14,7 @@ format): ``train.bin`` / ``val.bin`` uint16 token streams and
 ``val_bytes_per_token``.
 
 Bounds: ``--steps`` (optimizer steps this invocation may reach),
-``--max-hours`` (wall clock; stops at the next checkpoint boundary
-after the limit) and ``--min-free-gb`` (stops before a checkpoint chunk
+``--max-hours`` (wall clock; checked every ``--chunk-steps`` steps) and ``--min-free-gb`` (stops before a checkpoint chunk
 when the output disk is short). A run stops, it never skips.
 
 Run identity: the first start writes ``identity.json`` (model config,
@@ -35,6 +34,7 @@ Example (single 24 GB GPU, B2-format data):
       --seq 1024 --max-hours 150
 """
 import argparse
+import gc
 import hashlib
 import json
 import shutil
@@ -157,7 +157,7 @@ def train(args, log=print):
             if free_gb < args.min_free_gb:
                 summary["stopped"] = f"low_disk_{free_gb:.1f}GB"
                 break
-            target = min(done + args.ckpt_every, args.steps)
+            target = min(done + max(args.chunk_steps, args.ckpt_every), args.steps)
             summary = pretrain(
                 cfg, trainset, valset, out, steps=target, batch=args.batch,
                 seq=args.seq, grad_accum=args.grad_accum, lr=args.lr,
@@ -169,6 +169,11 @@ def train(args, log=print):
                 peak_flops=args.peak_tflops * 1e12 if args.peak_tflops else None,
                 model_factory=NativeTrainLM, log=log)
             done = summary["steps"]
+            # free the finished chunk's model and optimizer before the next
+            # chunk builds its own (they are not needed for the resume)
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             if summary.get("stopped"):
                 break
     finally:
@@ -184,7 +189,7 @@ def bench(args, log=print):
     scratch = Path(args.out) / f"bench_{int(time.time())}"
     b = argparse.Namespace(**vars(args))
     b.out, b.steps, b.schedule_total = str(scratch), args.bench_steps, args.bench_steps
-    b.ckpt_every = b.eval_every = args.bench_steps
+    b.ckpt_every = b.eval_every = b.chunk_steps = args.bench_steps
     b.max_hours = 0
     b.eval_windows = min(args.eval_windows, 4)
     t = time.monotonic()
@@ -233,6 +238,9 @@ def parser():
     ap.add_argument("--eval-every", type=int, default=5000)
     ap.add_argument("--eval-windows", type=int, default=200)
     ap.add_argument("--ckpt-every", type=int, default=2500)
+    ap.add_argument("--chunk-steps", type=int, default=10000,
+                    help="steps per pretrain() call; --max-hours / --min-free-gb "
+                         "are checked between calls")
     ap.add_argument("--seed", type=int, default=20261213)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--dtype", choices=["bf16", "fp32"], default="bf16")

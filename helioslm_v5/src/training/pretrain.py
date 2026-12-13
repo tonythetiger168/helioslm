@@ -515,10 +515,14 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     step = 0
     ckpt = out / "ckpt.pt"
     if ckpt.exists():
-        state = torch.load(ckpt, map_location=device, weights_only=True)
+        # v5.295: load on CPU and drop the dict once copied, so a resumed
+        # run does not keep a second model + AdamW copy on the GPU for the
+        # rest of the run (a 0.5B model ran out of 24 GB after resuming).
+        state = torch.load(ckpt, map_location="cpu", weights_only=True)
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
         step = state["step"]
+        del state
         log(f"resumed at step {step}")
         # drop log lines written after the checkpoint (they are redone)
         lp = out / "log.jsonl"
