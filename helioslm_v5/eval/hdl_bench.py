@@ -60,6 +60,20 @@ NO_EXPLAIN_SUFFIX = ("Enclose your code with [BEGIN] and [DONE]. Only output "
 SHOT_FILE = "scripts/verilog-example-prefix_spec-to-rtl_{n}-shot.txt"
 
 _MISMATCH = re.compile(r"^Mismatches: (\d+) in \d+ samples$")
+# Appended by simulate() when vvp is killed by our wall-clock limit. The
+# testbenches also print a bare "TIMEOUT" from their own #1000000 guard,
+# which fires at the same instant the stimulus ends on long problems
+# (Prob082, Prob141, Prob156) after the final "Mismatches: 0" line is
+# already printed; that case is a pass, our kill never is (v5.295).
+SIM_KILLED = "TIMEOUT: simulation killed by the harness time limit"
+
+# Upstream data errata applied in memory after the sha256 check (the cache
+# stays byte-identical to upstream). Prob099: the reference declares
+# Y1/Y3, while the prompt and testbench use Y2/Y4 (next-state bits y[1]
+# and y[3]); renaming the ports makes the reference compile (v5.295).
+REF_ERRATA = {
+    "Prob099_m2014_q6c": ((r"\bY1\b", "Y2"), (r"\bY3\b", "Y4")),
+}
 # sv-iv-analyze: compile/run log substrings checked line by line, in order;
 # the first hit decides the code.
 _LOG_CODES = (
@@ -146,6 +160,8 @@ def load(cache):
         for key, suf in (("prompt", "prompt.txt"), ("ref", "ref.sv"),
                          ("test", "test.sv")):
             rec[key] = Path(f"{base}_{suf}").read_text(encoding="utf-8")
+        for pat, rep in REF_ERRATA.get(name, ()):
+            rec["ref"] = re.sub(pat, rep, rec["ref"])
         if "module RefModule" not in rec["ref"]:
             raise HdlBenchError(f"{name}: reference has no RefModule")
         probs.append(rec)
@@ -226,8 +242,14 @@ def extract_code(text):
 def classify_log(log, sample=""):
     """Map a compile+run log (and the sample source) to an upstream code."""
     code, err_c, err_p, ok = "?", False, False, False
-    for line in log.splitlines():
+    lines = log.splitlines()
+    tb_guard_after_pass = SIM_KILLED not in log and any(
+        (m := _MISMATCH.match(ln.rstrip())) and int(m.group(1)) == 0
+        for ln in lines)
+    for line in lines:
         hit = next((c for s, c in _LOG_CODES if s in line), None)
+        if hit == "T" and tb_guard_after_pass and line.strip() == "TIMEOUT":
+            continue                      # testbench guard, final tally is 0
         if "error" in line:
             err_c = True
         if "Unable to bind wire/reg" in line:
@@ -283,7 +305,7 @@ def simulate(sample, prob, timeout=SIM_TIMEOUT_S):
                                        timeout=timeout)
                     log.append(r.stdout + r.stderr)
                 except subprocess.TimeoutExpired as e:
-                    log.append(_text(e.stdout) + "\nTIMEOUT\n")
+                    log.append(_text(e.stdout) + "\n" + SIM_KILLED + "\n")
         except subprocess.TimeoutExpired:
             log.append("compile error: iverilog timed out\n")
         text = "".join(log)

@@ -82,6 +82,13 @@ def test_extract_backticks_fallback():
     ("sample.sv:3: error: Unable to bind wire/reg/memory `x'\n", "", "p"),
     ("sample.sv:3: error: something else\n", "", "C"),
     ("Hint: ...\nTIMEOUT\n", "", "T"),
+    # v5.295: the testbench's own #1000000 guard prints a bare TIMEOUT at
+    # the instant a long stimulus ends; a final tally of 0 is a pass ...
+    ("TIMEOUT\nHint: Total mismatched samples is 0 out of 200000 samples\n"
+     "Mismatches: 0 in 200000 samples\n", "", "."),
+    # ... but not with mismatches, and never when the harness killed vvp
+    ("TIMEOUT\nMismatches: 3 in 200000 samples\n", "", "T"),
+    ("Mismatches: 0 in 40 samples\n\n" + hb.SIM_KILLED + "\n", "", "T"),
 ])
 def test_classify_log(log, sample, code):
     assert hb.classify_log(log, sample) == code
@@ -101,6 +108,27 @@ def test_fetch_manifest_and_tamper(tmp_path):
     (tmp_path / rel).write_text("module RefModule(); endmodule\n")
     with pytest.raises(hb.HdlBenchError, match="sha256"):
         hb.load(tmp_path)
+
+
+def test_ref_errata_applied_after_sha_check(tmp_path, monkeypatch):
+    hb.fetch(tmp_path, limit=2, get=_fake_get)
+    monkeypatch.setitem(hb.REF_ERRATA, "Prob001_zero",
+                        ((r"\bzero\b", "zero /*errata*/"),))
+    zero = next(p for p in hb.load(tmp_path) if p["name"] == "Prob001_zero")
+    assert "zero /*errata*/" in zero["ref"]
+    disk = (tmp_path / hb.TASK_DIR / "Prob001_zero_ref.sv").read_text()
+    assert "errata" not in disk               # cache stays upstream bytes
+
+
+def test_prob099_errata_renames_ports():
+    ref = ("module RefModule (\n  input  [5:0] y,\n  input        w,\n"
+           "  output       Y1,\n  output       Y3\n);\n"
+           "  assign Y1 = y[0]&~w;\n  assign Y3 = (y[1]|y[2]|y[4]|y[5]) & w;\n"
+           "endmodule\n")
+    for pat, rep in hb.REF_ERRATA["Prob099_m2014_q6c"]:
+        ref = hb.re.sub(pat, rep, ref)
+    assert "Y1" not in ref and "Y3" not in ref
+    assert "output       Y2" in ref and "assign Y4 =" in ref
 
 
 def test_fetch_requires_full_set(tmp_path):
