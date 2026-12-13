@@ -1,5 +1,27 @@
 # HeliosLM v5 Changelog
 
+## v5.295 (2026-12-13) - VerilogEval reference self-check reaches 156/156
+
+`python -m helioslm_v5.eval.hdl_bench self-check` printed 154/156 with
+Icarus 12 (153 with Icarus 11). The four references that failed were data
+or classifier issues, not simulator issues:
+
+- Prob082, Prob141, Prob156: each testbench has its own `#1000000`
+  guard that prints a bare `TIMEOUT` at the instant the 200,000-sample
+  stimulus ends, after `Mismatches: 0` is printed. `classify_log` now
+  ignores that line when the final tally is 0. The harness's own kill
+  (vvp over the 30 s limit) now appends a distinct `SIM_KILLED` line and
+  is always code `T`, as before.
+- Prob099: the upstream reference declares ports `Y1`/`Y3`, while the
+  prompt and testbench use `Y2`/`Y4`. `REF_ERRATA` renames them in
+  memory after the sha256 check; the fetch cache stays byte-identical to
+  upstream.
+
+Effect on model scores: a correct answer on Prob082/141/156 was scored
+`T` before and now passes; Prob099 references could not compile before.
+Tests: `test_hdl_bench.py` (classifier cases, errata applied after the
+sha256 check, cache bytes unchanged).
+
 ## v5.294 (2026-12-13) - bounded, resumable trainer for the native model
 
 PR 2 of `docs/NATIVE_05B_DELIVERY_PLAN_20261213.md` (#348): a trainer for the
