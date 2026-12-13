@@ -1,0 +1,256 @@
+"""native_pretrain.py - bounded, resumable pretraining of the native model.
+
+Trains ``examples/native_05b.NativeLM`` (random initialization, no
+pretrained weights) with the same loop as ``examples/pilot_100m.py``
+(``helioslm_v5.src.training.pretrain.pretrain``): AdamW, cosine/WSD LR,
+bf16 autocast on CUDA, held-out bits per byte, checkpoint every
+``--ckpt-every`` steps. Batches are a function of (seed, step), so the
+data cursor is the step counter and a kill + rerun of the same command
+continues exactly where the last checkpoint left off.
+
+Data: a directory made by ``examples/pilot_prepare_data.py`` (or the same
+format): ``train.bin`` / ``val.bin`` uint16 token streams and
+``meta.json`` with ``vocab_size``, ``tokenizer_sha256`` and
+``val_bytes_per_token``.
+
+Bounds: ``--steps`` (optimizer steps this invocation may reach),
+``--max-hours`` (wall clock; stops at the next checkpoint boundary
+after the limit) and ``--min-free-gb`` (stops before a checkpoint chunk
+when the output disk is short). A run stops, it never skips.
+
+Run identity: the first start writes ``identity.json`` (model config,
+data sizes and head/tail digests, tokenizer digest, seed, batch shape,
+LR plan, source digests). A later start in the same directory refuses to
+resume when any of it differs, or when a checkpoint exists without an
+identity. ``--steps`` may grow between starts; the LR plan is fixed by
+``--schedule-total``.
+
+Capacity probe: ``--bench-steps N`` trains N steps in a scratch
+directory under ``--out`` and prints tokens/s, peak memory, checkpoint
+size and save+reload seconds, then exits. Use it before sizing a run.
+
+Example (single 24 GB GPU, B2-format data):
+  python examples/native_pretrain.py --data data/b2 --out runs/native05b \\
+      --schedule-total 220000 --steps 220000 --batch 4 --grad-accum 8 \\
+      --seq 1024 --max-hours 150
+"""
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+import torch
+
+_REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_REPO))
+
+from examples.native_05b import NativeConfig, NativeLM  # noqa: E402
+from helioslm_v5.src.training.pretrain import TokenShard, pretrain  # noqa: E402
+
+SOURCES = (_REPO / "examples" / "native_05b.py",
+           _REPO / "examples" / "native_pretrain.py",
+           _REPO / "helioslm_v5" / "src" / "training" / "pretrain.py")
+EDGE = 16 * 2**20          # bytes hashed at each end of a token file
+
+
+class NativeTrainLM(NativeLM):
+    """NativeLM with the ``pretrain`` interface: forward returns a tuple."""
+
+    def forward(self, input_ids):
+        return (super().forward(input_ids),)
+
+
+def _sha(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(2**20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def edge_digest(path):
+    """sha256 of size + first and last 16 MiB: cheap identity for big shards."""
+    path = Path(path)
+    size = path.stat().st_size
+    h = hashlib.sha256(str(size).encode())
+    with path.open("rb") as f:
+        h.update(f.read(EDGE))
+        if size > EDGE:
+            f.seek(max(EDGE, size - EDGE))
+            h.update(f.read())
+    return {"bytes": size, "edge_sha256": h.hexdigest()}
+
+
+def native_config(meta, args):
+    return NativeConfig(vocab_size=int(meta["vocab_size"]),
+                        hidden_size=args.hidden,
+                        intermediate_size=args.intermediate,
+                        num_layers=args.layers, num_heads=args.heads,
+                        num_kv_heads=args.kv_heads, max_context=args.seq)
+
+
+def run_identity(cfg, data, meta, args):
+    return {"schema": 1, "model": "native_05b.NativeLM", "config": asdict(cfg),
+            "parameters": cfg.parameter_count(),
+            "tokenizer_sha256": meta.get("tokenizer_sha256"),
+            "train": edge_digest(data / "train.bin"),
+            "val": edge_digest(data / "val.bin"),
+            "seed": args.seed, "batch": args.batch, "seq": args.seq,
+            "grad_accum": args.grad_accum, "lr": args.lr,
+            "warmup": args.warmup, "schedule": args.schedule,
+            "schedule_total": args.schedule_total,
+            "sources": {p.name: _sha(p) for p in SOURCES}}
+
+
+def check_identity(out, ident):
+    """Write identity.json on a fresh run; refuse a mismatched resume."""
+    path = out / "identity.json"
+    ckpt = out / "ckpt.pt"
+    if path.exists():
+        old = json.loads(path.read_text())
+        diff = sorted(k for k in set(old) | set(ident) if old.get(k) != ident.get(k))
+        if diff:
+            raise SystemExit(f"refusing to resume {out}: run identity differs in {diff}")
+        return "resume" if ckpt.exists() else "fresh"
+    if ckpt.exists():
+        raise SystemExit(f"refusing to resume {out}: checkpoint without identity.json")
+    out.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(ident, indent=2) + "\n")
+    return "fresh"
+
+
+def _done_steps(out):
+    ckpt = out / "ckpt.pt"
+    if not ckpt.exists():
+        return 0
+    return int(torch.load(ckpt, map_location="cpu", weights_only=True)["step"])
+
+
+def train(args, log=print):
+    data, out = Path(args.data), Path(args.out)
+    meta = json.loads((data / "meta.json").read_text())
+    cfg = native_config(meta, args)
+    if args.schedule_total < args.steps:
+        raise SystemExit("--schedule-total must be >= --steps")
+    device = args.device
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = (torch.bfloat16 if args.dtype == "bf16" and device != "cpu"
+             else torch.float32)
+    ident = run_identity(cfg, data, meta, args)
+    mode = check_identity(out, ident)
+    log(f"{mode} run, {cfg.parameter_count()} parameters, device {device}")
+    trainset, valset = TokenShard(data / "train.bin"), TokenShard(data / "val.bin")
+    t0 = time.monotonic()
+    done = _done_steps(out)
+    summary = {"steps": done, "stopped": None}
+    try:
+        while done < args.steps:
+            if args.max_hours and (time.monotonic() - t0) / 3600 >= args.max_hours:
+                summary["stopped"] = "max_hours"
+                break
+            free_gb = shutil.disk_usage(out).free / 2**30
+            if free_gb < args.min_free_gb:
+                summary["stopped"] = f"low_disk_{free_gb:.1f}GB"
+                break
+            target = min(done + args.ckpt_every, args.steps)
+            summary = pretrain(
+                cfg, trainset, valset, out, steps=target, batch=args.batch,
+                seq=args.seq, grad_accum=args.grad_accum, lr=args.lr,
+                warmup=args.warmup, schedule=args.schedule,
+                schedule_total=args.schedule_total,
+                eval_every=args.eval_every, eval_windows=args.eval_windows,
+                ckpt_every=args.ckpt_every, seed=args.seed, device=device,
+                dtype=dtype, bytes_per_token=meta["val_bytes_per_token"],
+                peak_flops=args.peak_tflops * 1e12 if args.peak_tflops else None,
+                model_factory=NativeTrainLM, log=log)
+            done = summary["steps"]
+            if summary.get("stopped"):
+                break
+    finally:
+        trainset.close()
+        valset.close()
+    summary["identity"] = "identity.json"
+    (out / "native_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def bench(args, log=print):
+    """Short capacity probe in a scratch directory; prints one JSON line."""
+    scratch = Path(args.out) / f"bench_{int(time.time())}"
+    b = argparse.Namespace(**vars(args))
+    b.out, b.steps, b.schedule_total = str(scratch), args.bench_steps, args.bench_steps
+    b.ckpt_every = b.eval_every = args.bench_steps
+    b.max_hours = 0
+    b.eval_windows = min(args.eval_windows, 4)
+    t = time.monotonic()
+    s = train(b, log=lambda *_: None)
+    elapsed = time.monotonic() - t
+    recs = [json.loads(x) for x in (scratch / "log.jsonl").read_text().splitlines() if x]
+    step_tps = [r["step_tokens_per_s"] for r in recs[1:] if "step_tokens_per_s" in r]
+    ck = scratch / "ckpt.pt"
+    t = time.monotonic()
+    torch.load(ck, map_location="cpu", weights_only=True)
+    reload_s = time.monotonic() - t
+    res = {"steps": s["steps"], "stopped": s.get("stopped"),
+           "tokens_per_step": args.batch * args.seq * args.grad_accum,
+           "median_step_tokens_per_s": (sorted(step_tps)[len(step_tps) // 2]
+                                        if step_tps else None),
+           "peak_mem_gb": max((r.get("peak_mem_gb", 0) for r in recs), default=None),
+           "ckpt_gb": round(ck.stat().st_size / 2**30, 3),
+           "ckpt_reload_s": round(reload_s, 2), "wall_s": round(elapsed, 1),
+           "val_bits_per_byte": recs[-1].get("val_bits_per_byte")}
+    log(json.dumps(res))
+    if not args.keep_bench:
+        shutil.rmtree(scratch)
+    return res
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--out", required=True)
+    d = NativeConfig()
+    ap.add_argument("--hidden", type=int, default=d.hidden_size)
+    ap.add_argument("--intermediate", type=int, default=d.intermediate_size)
+    ap.add_argument("--layers", type=int, default=d.num_layers)
+    ap.add_argument("--heads", type=int, default=d.num_heads)
+    ap.add_argument("--kv-heads", type=int, default=4)
+    ap.add_argument("--seq", type=int, default=1024)
+    ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=8)
+    ap.add_argument("--lr", type=float, default=6e-4)
+    ap.add_argument("--warmup", type=int, default=1000)
+    ap.add_argument("--schedule", choices=["cosine", "wsd"], default="cosine")
+    ap.add_argument("--schedule-total", type=int, required=True,
+                    help="optimizer steps the LR plan is laid out for (fixed per run)")
+    ap.add_argument("--steps", type=int, required=True,
+                    help="stop at this optimizer step (may grow on later starts)")
+    ap.add_argument("--eval-every", type=int, default=5000)
+    ap.add_argument("--eval-windows", type=int, default=200)
+    ap.add_argument("--ckpt-every", type=int, default=2500)
+    ap.add_argument("--seed", type=int, default=20261213)
+    ap.add_argument("--device", default="auto")
+    ap.add_argument("--dtype", choices=["bf16", "fp32"], default="bf16")
+    ap.add_argument("--peak-tflops", type=float)
+    ap.add_argument("--max-hours", type=float, default=0.0)
+    ap.add_argument("--min-free-gb", type=float, default=20.0)
+    ap.add_argument("--bench-steps", type=int, default=0)
+    ap.add_argument("--keep-bench", action="store_true")
+    return ap
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    if args.bench_steps:
+        bench(args)
+    else:
+        print("done", json.dumps(train(args)))
+
+
+if __name__ == "__main__":
+    main()

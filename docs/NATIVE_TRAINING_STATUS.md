@@ -13,6 +13,8 @@ context is 32K; this is not a trained-context quality acceptance claim.
 - Changed data/source/runtime and damaged checkpoint rejection.
 - Cross-process CUDA resume test, explicitly skipped on CPU-only hosts.
 - Historical review-bundle source integrity audit, which never authorizes training.
+- Bounded, resumable shard trainer `examples/native_pretrain.py` (v5.294): exact
+  kill/resume, run-identity refusal, step/time/disk bounds, `--bench-steps` capacity probe.
 
 ## Missing before a full-size run
 
