@@ -1320,6 +1320,9 @@ def test_kv_cache_analytic_suite():
 # ---------------------------------------------------------------------------
 
 FOLDED_SIDECARS = {
+    'test_native_05b': 'test_native_groundwork_suite',
+    'test_native_cpu_runner': 'test_native_groundwork_suite',
+    'test_native_corpus_review_audit': 'test_native_groundwork_suite',
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -1582,6 +1585,8 @@ FOLDED_SIDECARS = {
 # folding. Being listed here is not an endorsement that a file should
 # stay out of the gate; it only means "known, pending triage".
 EXEMPT_SIDECARS = {
+    # Requires real CUDA and fresh processes; CPU CI skips explicitly.
+    'test_native_cuda_runner',
     'test_async_grpo',
     'test_bench_quant', 'test_build_release',
     'test_cuda_device_paths', 'test_cuda_smoke', 'test_custom_attention_notebook',
@@ -4475,3 +4480,47 @@ def test_jax_pretrain_suite():
     _pass("test_jax_pretrain_suite",
           f"own 0.3B base JAX path: {ran} of {total} sidecar tests under "
           "the daily gate (jax-only ones need jax)")
+
+
+def test_native_groundwork_suite():
+    """Native architecture/recovery/source evidence, not formal model quality."""
+    import torch
+    from helioslm_v5.tests import test_native_05b as architecture
+    from helioslm_v5.tests import test_native_cpu_runner as runner
+    from helioslm_v5.tests import test_native_corpus_review_audit as corpus
+
+    plain = {'test_actual_full_architecture_meta_count',
+             'test_rms_and_rotary_reference', 'test_causal_prefix_and_training_gradients',
+             'test_gqa_matches_expanded_mha_reference',
+             'test_rotary_at_last_default_context_position', 'test_context_and_input_contract'}
+    _drift_guard(architecture, plain | {'test_invalid_config',
+                 'test_random_init_cpu_new_directory_resume_exact',
+                 'test_gqa_prefix_across_context_lengths'})
+    groups = [(architecture, {'test_random_init_cpu_new_directory_resume_exact'}),
+              (runner, {'test_real_new_directory_resume_matches_continuous',
+                        'test_reject_changed_data_and_corrupt_checkpoint',
+                        'test_bounds_no_overwrite_and_exhaustion',
+                        'test_changed_source_and_invalid_cursor_refused'}),
+              (corpus, {'test_valid_bytes_never_grant_training_rights',
+                        'test_changed_rights_scope_is_reported',
+                        'test_corrupt_evidence_refused'})]
+    threads, rng = torch.get_num_threads(), torch.get_rng_state()
+    try:
+        torch.set_num_threads(1)
+        for name in sorted(plain):
+            getattr(architecture, name)()
+        for kw in ({'hidden_size': 31}, {'num_heads': 0}, {'num_kv_heads': 0},
+                   {'num_kv_heads': 3}, {'max_context': 0}, {'rope_theta': float('nan')}):
+            architecture.test_invalid_config(kw)
+        for dtype in (torch.float32, torch.bfloat16):
+            architecture.test_gqa_prefix_across_context_lengths(dtype)
+        for module, names in groups:
+            if module is not architecture:
+                _drift_guard(module, names)
+            for name in sorted(names):
+                with tempfile.TemporaryDirectory() as directory:
+                    getattr(module, name)(Path(directory))
+    finally:
+        torch.set_num_threads(threads)
+        torch.set_rng_state(rng)
+    _pass('test_native_groundwork_suite', '22 CPU cases; CUDA validated separately')

@@ -78,6 +78,7 @@ from helioslm_v5.tests.case_common import (  # noqa: E402
     RESULTS, _fail)
 
 TESTS = [
+    case_upstream_suites.test_native_groundwork_suite,
     case_mla.test_mla,
     case_mla.test_mla_absorption,
     case_mla.test_mla_absorbed_left_padding,
