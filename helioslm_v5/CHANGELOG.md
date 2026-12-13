@@ -22,6 +22,18 @@ Effect on model scores: a correct answer on Prob082/141/156 was scored
 Tests: `test_hdl_bench.py` (classifier cases, errata applied after the
 sha256 check, cache bytes unchanged).
 
+## v5.295 (2026-12-13) - resume without a second GPU copy of the state
+
+- `pretrain()` loads `ckpt.pt` on the CPU and drops the loaded dict once
+  model and optimizer have copied it. Before, a resumed run kept a full
+  model + AdamW copy on the GPU for the rest of the run: the native 0.5B
+  run on a 24 GB GPU went from 18.4 GB to 20.3 GB peak after the first
+  resume and ran out of memory after the second. Loaded values are
+  unchanged, so resume stays bitwise exact.
+- `examples/native_pretrain.py`: `--chunk-steps` (default 10000) sets
+  how many steps each `pretrain()` call runs (bounds are checked between
+  calls), and the finished chunk is garbage-collected before the next.
+- Test: chunked run with CPU-loaded resume equals an uninterrupted run.
 ## v5.294 (2026-12-13) - bounded, resumable trainer for the native model
 
 PR 2 of `docs/NATIVE_05B_DELIVERY_PLAN_20261213.md` (#348): a trainer for the
