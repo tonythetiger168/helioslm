@@ -4536,7 +4536,8 @@ def test_native_pretrain_suite():
              'test_bounds_stop_without_skipping',
              'test_bench_reports_capacity_and_cleans_up',
              'test_pretrain_factory_interface',
-             'test_chunks_resume_from_cpu_and_match'}
+             'test_chunks_resume_from_cpu_and_match',
+             'test_resume_loads_checkpoint_on_cpu_and_releases_container'}
     _drift_guard(m, names)
     threads, rng = torch.get_num_threads(), torch.get_rng_state()
     try:
@@ -4546,4 +4547,4 @@ def test_native_pretrain_suite():
     finally:
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
-    _pass('test_native_pretrain_suite', '6 CPU cases: exact resume, chunked CPU-loaded resume, identity refusal, bounds, bench')
+    _pass('test_native_pretrain_suite', '7 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench')
