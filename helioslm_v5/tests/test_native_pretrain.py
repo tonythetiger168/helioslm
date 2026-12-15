@@ -1,4 +1,6 @@
 """examples/native_pretrain.py: bounded, resumable native pretraining (CPU, tiny)."""
+import gc
+import importlib
 import json
 
 import numpy as np
@@ -37,10 +39,27 @@ def weights(out):
     return torch.load(out / "ckpt.pt", map_location="cpu", weights_only=True)
 
 
+def same_nested(a, b):
+    if isinstance(a, torch.Tensor):
+        assert a.dtype == b.dtype and a.shape == b.shape
+        assert torch.equal(a, b)
+    elif isinstance(a, dict):
+        assert a.keys() == b.keys()
+        for key in a:
+            same_nested(a[key], b[key])
+    elif isinstance(a, (list, tuple)):
+        assert type(a) is type(b) and len(a) == len(b)
+        for left, right in zip(a, b):
+            same_nested(left, right)
+    else:
+        assert a == b
+
+
 def same_state(a, b):
     assert a["step"] == b["step"]
-    for k in a["model"]:
-        assert torch.equal(a["model"][k], b["model"][k]), k
+    same_nested(a["model"], b["model"])
+    same_nested(a["opt"], b["opt"])
+    assert a["config"] == b["config"]
 
 
 def test_chunked_and_killed_runs_match_uninterrupted(tmp_path):
@@ -117,3 +136,40 @@ def test_chunks_resume_from_cpu_and_match(tmp_path):
     train(args(data, tmp_path / "c", ckpt=1, chunk=2), log=lines.append)
     assert sum("resumed at step" in str(x) for x in lines) == 1   # chunks 0-2, 2-4
     same_state(weights(one), weights(tmp_path / "c"))
+
+
+def test_resume_loads_checkpoint_on_cpu_and_releases_container(tmp_path):
+    """Regression for #352: no checkpoint container survives the resume load."""
+    data = make_data(tmp_path)
+    out = tmp_path / "resume"
+    train(args(data, out, steps=2, total=4, ckpt=2), log=lambda *_: None)
+
+    module = importlib.import_module("helioslm_v5.src.training.pretrain")
+    real_load = torch.load
+    calls = []
+    released = []
+
+    class TrackedCheckpoint(dict):
+        def __del__(self):
+            released.append(True)
+
+    def tracked_load(path, *load_args, **load_kwargs):
+        loaded = real_load(path, *load_args, **load_kwargs)
+        if str(path).endswith("ckpt.pt"):
+            calls.append((load_kwargs.get("map_location"),
+                          load_kwargs.get("weights_only")))
+            # The first read is _done_steps(); the second is pretrain()'s
+            # model/optimizer restore. Track only the latter container.
+            if len(calls) == 2:
+                return TrackedCheckpoint(loaded)
+        return loaded
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(module.torch, "load", tracked_load)
+        train(args(data, out, steps=4, total=4, ckpt=2), log=lambda *_: None)
+    gc.collect()
+
+    assert calls[:2] == [("cpu", True), ("cpu", True)]
+    assert released == [True]
+    assert [json.loads(line)["step"]
+            for line in (out / "log.jsonl").read_text().splitlines()] == [1, 2, 3, 4]
