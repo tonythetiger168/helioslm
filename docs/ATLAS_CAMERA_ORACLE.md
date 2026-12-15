@@ -1,0 +1,2 @@
+# Atlas camera CPU oracle (P1)
+The deterministic inspector consumes Zaolang #589 shot plans, reports translation in scene units and shortest quaternion rotation in degrees, and rejects malformed/mixed-basis cameras. This is an input to director planning, not proof of plausible motion, metric scale, model capability, or TrustGate calibration. No training or model routing changes. Run python -m unittest discover -s tests -p test_atlas_camera_oracle.py. Next: bind as optional director tool after policy/TrustGate review.
