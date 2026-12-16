@@ -1,5 +1,29 @@
 # HeliosLM v5 Changelog
 
+## v5.297 (2026-12-16) - lm-eval adapter loads native model runs
+
+- `helioslm_v5/eval/lm_harness.py`: `load_native` builds
+  `examples/native_05b.NativeLM` from an `examples/native_pretrain.py` run
+  directory (`identity.json` + `ckpt.pt`) and refuses a `tokenizer.json`
+  whose sha256 differs from the run identity. `load_pilot` (and so
+  `--model helioslm --model_args run=...`) picks it when the directory has
+  `identity.json` and no `run.json`.
+- Test: a tiny native run loads through the harness with the same logits
+  as a direct load; a changed tokenizer is refused.
+## v5.296 (2026-12-13) - resume without a second GPU copy of the state
+
+(Merged after the v5.295 entry below with the same number; renumbered.)
+
+- `pretrain()` loads `ckpt.pt` on the CPU and drops the loaded dict once
+  model and optimizer have copied it. Before, a resumed run kept a full
+  model + AdamW copy on the GPU for the rest of the run: the native 0.5B
+  run on a 24 GB GPU went from 18.4 GB to 20.3 GB peak after the first
+  resume and ran out of memory after the second. Loaded values are
+  unchanged, so resume stays bitwise exact.
+- `examples/native_pretrain.py`: `--chunk-steps` (default 10000) sets
+  how many steps each `pretrain()` call runs (bounds are checked between
+  calls), and the finished chunk is garbage-collected before the next.
+- Test: chunked run with CPU-loaded resume equals an uninterrupted run.
 ## v5.295 (2026-12-13) - VerilogEval reference self-check reaches 156/156
 
 `python -m helioslm_v5.eval.hdl_bench self-check` printed 154/156 with
@@ -22,18 +46,6 @@ Effect on model scores: a correct answer on Prob082/141/156 was scored
 Tests: `test_hdl_bench.py` (classifier cases, errata applied after the
 sha256 check, cache bytes unchanged).
 
-## v5.295 (2026-12-13) - resume without a second GPU copy of the state
-
-- `pretrain()` loads `ckpt.pt` on the CPU and drops the loaded dict once
-  model and optimizer have copied it. Before, a resumed run kept a full
-  model + AdamW copy on the GPU for the rest of the run: the native 0.5B
-  run on a 24 GB GPU went from 18.4 GB to 20.3 GB peak after the first
-  resume and ran out of memory after the second. Loaded values are
-  unchanged, so resume stays bitwise exact.
-- `examples/native_pretrain.py`: `--chunk-steps` (default 10000) sets
-  how many steps each `pretrain()` call runs (bounds are checked between
-  calls), and the finished chunk is garbage-collected before the next.
-- Test: chunked run with CPU-loaded resume equals an uninterrupted run.
 ## v5.294 (2026-12-13) - bounded, resumable trainer for the native model
 
 PR 2 of `docs/NATIVE_05B_DELIVERY_PLAN_20261213.md` (#348): a trainer for the
