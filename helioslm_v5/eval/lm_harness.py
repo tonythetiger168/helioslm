@@ -46,9 +46,36 @@ except ImportError:      # optional dependency: the module still imports
         return lambda cls: cls
 
 
-def load_pilot(run, data=None, device="cpu", checkpoint="ckpt.pt"):
-    """(model, tokenizer, max_length) from a pilot_100m.py run directory."""
+def load_native(run, data, device="cpu", checkpoint="ckpt.pt"):
+    """(model, tokenizer, max_length) from an examples/native_pretrain.py run
+    directory (``identity.json`` + ``ckpt.pt``); ``data`` holds the training
+    ``tokenizer.json``, whose sha256 must match the run identity."""
+    import hashlib
+    import sys
     from tokenizers import Tokenizer
+    repo = Path(__file__).resolve().parents[2]
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    from examples.native_05b import NativeConfig
+    from examples.native_pretrain import NativeTrainLM
+    run, data = Path(run), Path(data)
+    ident = json.loads((run / "identity.json").read_text())
+    tok_path = data / "tokenizer.json"
+    if hashlib.sha256(tok_path.read_bytes()).hexdigest() != ident["tokenizer_sha256"]:
+        raise ValueError("tokenizer in --data is not the one this run trained on")
+    cfg = NativeConfig(**ident["config"])
+    model = NativeTrainLM(cfg)
+    state = torch.load(run / checkpoint, map_location="cpu", weights_only=True)
+    model.load_state_dict(state["model"])
+    return model.to(device).eval(), Tokenizer.from_file(str(tok_path)), ident["seq"]
+
+
+def load_pilot(run, data=None, device="cpu", checkpoint="ckpt.pt"):
+    """(model, tokenizer, max_length) from a pilot_100m.py run directory,
+    or from a native_pretrain.py one (identity.json, no run.json)."""
+    from tokenizers import Tokenizer
+    if not (Path(run) / "run.json").exists() and (Path(run) / "identity.json").exists():
+        return load_native(run, data, device, checkpoint)
     from helioslm_v5.src.model_v5 import HeliosLMv5
     from helioslm_v5.src.training.pretrain import pilot_config
     run = Path(run)
