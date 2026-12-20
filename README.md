@@ -626,6 +626,26 @@ HeliosLM aims to evolve from a verifiable, modifiable LLM research stack into an
 
 **None of these six generations is trained yet; all are planned (v6.0 is not scheduled).** The models you can download now are the Gemma 4–based previews under [Local models](#local-models-by-gpu-memory). These are **stretch targets, not mandatory training commitments**. A version may ship with a smaller verified model if quality, economics or safety gates are not met. The 1T target is contingent on major external funding, training data rights, infrastructure and distributed-systems validation; matching parameter count alone does not imply matching the capabilities of any existing frontier model.
 
+### Native model scale-up path (proposed, 2026-12-20) · 自研模型擴展路線
+
+This path covers HeliosLM's own from-scratch (native) dense models, separate from the Gemma 4–based previews. Stage 1 is trained and public as [`chienhsinlin/helioslm-native-0.5b-base`](https://huggingface.co/chienhsinlin/helioslm-native-0.5b-base) (built with `examples/native_05b.py` and `examples/native_pretrain.py`); every later stage is **planned, not trained**.
+
+**How the cost is estimated.** Stage 1 is the measured run: 121.2 h on one RTX 4090 (RunPod secure cloud, US$0.89/h), about 69 TFLOP/s sustained. Stages 2–6 are **rough estimates**: training compute = 6 × parameters × tokens (about 20 tokens per parameter), on H100 SXM 80GB at RunPod's secure-cloud on-demand price of **US$4.39 per GPU-hour** (checked 2026-12-20; community cloud was US$2.69), assuming 400 TFLOP/s sustained per GPU (about 40% utilization). Restarts, evaluation and storage typically add 10–20%. Prices change; these are not quotes or commitments.
+
+| Stage | Size | Training tokens | GPU-hours | From-scratch cost (est.) | BF16 weights | 8-bit | 4-bit | Runs on |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **1** (trained) | 0.5B | 10B | 121 (RTX 4090) | US$108 (measured) | 1 GB | 0.5 GB | 0.3 GB | phone, CPU |
+| **2** | 1.5B | 30B | ~190 (H100) | ~US$830 | 3 GB | 1.5 GB | 1 GB | laptop, Jetson |
+| **3** | 3B | 60B | ~750 (H100) | ~US$3,300 | 6 GB | 3 GB | 2 GB | 8 GB GPU, robots |
+| **4** | 7–8B | 140B | ~4,100–4,700 (H100) | ~US$18,000–21,000 | 16 GB | 8 GB | 5 GB | 16 GB GPU |
+| **5** | 14B+ or MoE | 280B and up | ~16,000+ (H100) | ~US$72,000 and up | 28 GB | 14 GB | 8 GB | 24–48 GB GPU |
+| **6** | 70B | 1.4T | ~410,000 (H100) | ~US$1.8M | 140 GB | 70 GB | 40 GB | 1× 80 GB GPU (4-bit) or 2× |
+
+- Memory figures are weights only; leave another 20–30% for the context (KV cache).
+- 4-bit quantization costs a little accuracy; below 3 bits the loss becomes clear.
+- Each stage starts only after the previous stage's evaluation is reviewed.
+- From stage 4 up, training from scratch is costly; the practical route there is fine-tuning an open base model, while native models at 1.5B–3B are kept as in-house technology.
+
 ### Deployment series (proposed, 2026-10-23)
 
 Each generation above is trained once; the deployment series below are cut from those checkpoints by quantization and context length, so the product line adds no training runs. **All sizes and speeds are estimates** (weights = parameters × bytes per weight: Q4_K_M ≈ 0.61, Q8_0 ≈ 1.06, BF16 = 2; decode speed from memory bandwidth). None is measured, and no series is supported until it passes its own pre-registered evaluation (E5) on the quantized file it ships.
