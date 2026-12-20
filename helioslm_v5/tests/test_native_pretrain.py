@@ -173,3 +173,27 @@ def test_resume_loads_checkpoint_on_cpu_and_releases_container(tmp_path):
     assert released == [True]
     assert [json.loads(line)["step"]
             for line in (out / "log.jsonl").read_text().splitlines()] == [1, 2, 3, 4]
+
+
+def test_harness_loads_native_run(tmp_path):
+    import hashlib
+    from tokenizers import Tokenizer, models
+    from helioslm_v5.eval.lm_harness import load_pilot
+    data = make_data(tmp_path)
+    vocab = {f"t{i}": i for i in range(61)}
+    Tokenizer(models.WordLevel(vocab, unk_token="t0")).save(str(data / "tokenizer.json"))
+    sha = hashlib.sha256((data / "tokenizer.json").read_bytes()).hexdigest()
+    meta = json.loads((data / "meta.json").read_text())
+    meta["tokenizer_sha256"] = sha
+    (data / "meta.json").write_text(json.dumps(meta))
+    out = tmp_path / "run"
+    train(args(data, out, steps=2, ckpt=2), log=lambda *_: None)
+    model, tok, max_len = load_pilot(out, data)
+    assert max_len == 16 and tok.get_vocab_size() == 61
+    ref = NativeTrainLM(model.config)
+    ref.load_state_dict(weights(out)["model"])
+    x = torch.tensor([[1, 2, 3, 4]])
+    assert torch.equal(model(x)[0], ref.eval()(x)[0])
+    (data / "tokenizer.json").write_text((data / "tokenizer.json").read_text() + " ")
+    with pytest.raises(ValueError, match="tokenizer"):
+        load_pilot(out, data)
