@@ -1,0 +1,3 @@
+7c72d8c768dc51b84dcd5337115d9c1aa2ce2dd67a0c5f68d3c676560fc96883  RELEASE_NOTES.md
+4fafa4bf3a95449a196f1c88fee5329de4f5ac31c11a681b77257586bb5dd805  helioslm-5.299-py3-none-any.whl
+b8efafd8043b334f509c749b9e7ebcbc80b438e7e636fd787cfcf00c93e90cb0  helioslm-5.299.tar.gz
