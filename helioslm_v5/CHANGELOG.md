@@ -1,5 +1,13 @@
 # HeliosLM v5 Changelog
 
+## v5.298 (2026-12-20) - README: native model scale-up path
+
+- README, Product roadmap: new "Native model scale-up path" table with six
+  stages (0.5B trained, then 1.5B, 3B, 7–8B, 14B+/MoE, 70B planned):
+  training tokens, GPU-hours and rough from-scratch cost (6 x params x
+  tokens on H100 SXM at the RunPod on-demand price checked 2026-12-20;
+  stage 1 is the measured RTX 4090 run), BF16 / 8-bit / 4-bit weight memory and target hardware. Docs only.
+
 ## v5.295 (2026-12-13) - VerilogEval reference self-check reaches 156/156
 
 `python -m helioslm_v5.eval.hdl_bench self-check` printed 154/156 with
