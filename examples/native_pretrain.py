@@ -1,7 +1,8 @@
 """native_pretrain.py - bounded, resumable pretraining of the native model.
 
-Trains ``examples/native_05b.NativeLM`` (random initialization, no
-pretrained weights) with the same loop as ``examples/pilot_100m.py``
+Trains ``examples/native_05b.NativeLM`` (``--arch dense``, default) or the
+mixture-of-experts ``examples/native_moe.NativeMoELM`` (``--arch moe``)
+(random initialization, no pretrained weights) with the same loop as ``examples/pilot_100m.py``
 (``helioslm_v5.src.training.pretrain.pretrain``): AdamW, cosine/WSD LR,
 bf16 autocast on CUDA, held-out bits per byte, checkpoint every
 ``--ckpt-every`` steps. Batches are a function of (seed, step), so the
@@ -28,10 +29,19 @@ Capacity probe: ``--bench-steps N`` trains N steps in a scratch
 directory under ``--out`` and prints tokens/s, peak memory, checkpoint
 size and save+reload seconds, then exits. Use it before sizing a run.
 
+MoE runs: the routing biases are updated after every optimizer step by
+``pretrain`` (aux-loss-free balancing); after each chunk the per-layer
+bias spread (``NativeMoELM.routing_stats``) is appended to
+``routing.jsonl`` so expert-load drift can be watched during the run.
+
 Example (single 24 GB GPU, B2-format data):
   python examples/native_pretrain.py --data data/b2 --out runs/native05b \\
       --schedule-total 220000 --steps 220000 --batch 4 --grad-accum 8 \\
       --seq 1024 --max-hours 150
+
+Example (MoE, M0 size 1.2B total / 0.25B active, one 48-80 GB GPU):
+  python examples/native_pretrain.py --arch moe --data data/b2 \\
+      --out runs/m0_moe --schedule-total 61000 --steps 61000 --bench-steps 0
 """
 import argparse
 import gc
@@ -49,16 +59,27 @@ _REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO))
 
 from examples.native_05b import NativeConfig, NativeLM  # noqa: E402
+from examples.native_moe import NativeMoEConfig, NativeMoELM  # noqa: E402
 from helioslm_v5.src.training.pretrain import TokenShard, pretrain  # noqa: E402
 
 SOURCES = (_REPO / "examples" / "native_05b.py",
            _REPO / "examples" / "native_pretrain.py",
            _REPO / "helioslm_v5" / "src" / "training" / "pretrain.py")
+MOE_SOURCES = (_REPO / "examples" / "native_moe.py",
+               _REPO / "helioslm_v5" / "src" / "moe" / "sigmoid_moe.py",
+               _REPO / "helioslm_v5" / "configs" / "config_v5.py")
 EDGE = 16 * 2**20          # bytes hashed at each end of a token file
 
 
 class NativeTrainLM(NativeLM):
     """NativeLM with the ``pretrain`` interface: forward returns a tuple."""
+
+    def forward(self, input_ids):
+        return (super().forward(input_ids),)
+
+
+class NativeMoETrainLM(NativeMoELM):
+    """NativeMoELM with the ``pretrain`` interface: forward returns a tuple."""
 
     def forward(self, input_ids):
         return (super().forward(input_ids),)
@@ -86,16 +107,29 @@ def edge_digest(path):
 
 
 def native_config(meta, args):
-    return NativeConfig(vocab_size=int(meta["vocab_size"]),
-                        hidden_size=args.hidden,
-                        intermediate_size=args.intermediate,
-                        num_layers=args.layers, num_heads=args.heads,
-                        num_kv_heads=args.kv_heads, max_context=args.seq)
+    common = dict(vocab_size=int(meta["vocab_size"]), hidden_size=args.hidden,
+                  intermediate_size=args.intermediate,
+                  num_heads=args.heads, num_kv_heads=args.kv_heads,
+                  max_context=args.seq)
+    if args.arch == "dense":
+        return NativeConfig(num_layers=args.layers or NativeConfig().num_layers,
+                            **common)
+    return NativeMoEConfig(num_layers=args.layers or NativeMoEConfig().num_layers, num_experts=args.experts,
+                           top_k=args.top_k,
+                           num_shared_experts=args.shared_experts,
+                           expert_hidden_size=args.expert_hidden,
+                           first_dense_layers=args.first_dense,
+                           dispatch=args.moe_dispatch,
+                           balance_strategy=args.balance,
+                           bias_update_rate=args.bias_rate, **common)
 
 
 def run_identity(cfg, data, meta, args):
-    return {"schema": 1, "model": "native_05b.NativeLM", "config": asdict(cfg),
-            "parameters": cfg.parameter_count(),
+    moe = isinstance(cfg, NativeMoEConfig)
+    sources = SOURCES + (MOE_SOURCES if moe else ())
+    ident = {"schema": 1,
+             "model": "native_moe.NativeMoELM" if moe else "native_05b.NativeLM",
+             "config": asdict(cfg), "parameters": cfg.parameter_count(),
             "tokenizer_sha256": meta.get("tokenizer_sha256"),
             "train": edge_digest(data / "train.bin"),
             "val": edge_digest(data / "val.bin"),
@@ -103,7 +137,10 @@ def run_identity(cfg, data, meta, args):
             "grad_accum": args.grad_accum, "lr": args.lr,
             "warmup": args.warmup, "schedule": args.schedule,
             "schedule_total": args.schedule_total,
-            "sources": {p.name: _sha(p) for p in SOURCES}}
+            "sources": {p.name: _sha(p) for p in sources}}
+    if moe:
+        ident["active_parameters"] = cfg.active_parameter_count()
+    return ident
 
 
 def check_identity(out, ident):
@@ -143,7 +180,16 @@ def train(args, log=print):
              else torch.float32)
     ident = run_identity(cfg, data, meta, args)
     mode = check_identity(out, ident)
-    log(f"{mode} run, {cfg.parameter_count()} parameters, device {device}")
+    moe = isinstance(cfg, NativeMoEConfig)
+    active = f", {cfg.active_parameter_count()} active" if moe else ""
+    log(f"{mode} run, {cfg.parameter_count()} parameters{active}, device {device}")
+    factory = NativeMoETrainLM if moe else NativeTrainLM
+    built = []
+
+    def model_factory(c):
+        built.append(factory(c))
+        return built[-1]
+
     trainset, valset = TokenShard(data / "train.bin"), TokenShard(data / "val.bin")
     t0 = time.monotonic()
     done = _done_steps(out)
@@ -167,8 +213,13 @@ def train(args, log=print):
                 ckpt_every=args.ckpt_every, seed=args.seed, device=device,
                 dtype=dtype, bytes_per_token=meta["val_bytes_per_token"],
                 peak_flops=args.peak_tflops * 1e12 if args.peak_tflops else None,
-                model_factory=NativeTrainLM, log=log)
+                model_factory=model_factory, log=log)
             done = summary["steps"]
+            if moe and built:
+                with (out / "routing.jsonl").open("a") as f:
+                    f.write(json.dumps({"step": done,
+                                        "bias_spread": built[-1].routing_stats()}) + "\n")
+            built.clear()
             # free the finished chunk's model and optimizer before the next
             # chunk builds its own (they are not needed for the resume)
             gc.collect()
@@ -222,9 +273,22 @@ def parser():
     d = NativeConfig()
     ap.add_argument("--hidden", type=int, default=d.hidden_size)
     ap.add_argument("--intermediate", type=int, default=d.intermediate_size)
-    ap.add_argument("--layers", type=int, default=d.num_layers)
+    ap.add_argument("--layers", type=int, default=None,
+                    help=f"default {d.num_layers} (dense) / {NativeMoEConfig().num_layers} (moe)")
     ap.add_argument("--heads", type=int, default=d.num_heads)
     ap.add_argument("--kv-heads", type=int, default=4)
+    ap.add_argument("--arch", choices=["dense", "moe"], default="dense")
+    m = NativeMoEConfig()
+    ap.add_argument("--experts", type=int, default=m.num_experts)
+    ap.add_argument("--top-k", type=int, default=m.top_k)
+    ap.add_argument("--shared-experts", type=int, default=m.num_shared_experts)
+    ap.add_argument("--expert-hidden", type=int, default=m.expert_hidden_size)
+    ap.add_argument("--first-dense", type=int, default=m.first_dense_layers)
+    ap.add_argument("--moe-dispatch", choices=["grouped", "batched", "blocked"],
+                    default=m.dispatch)
+    ap.add_argument("--balance", choices=["heuristic", "smebu", "quantile_balancing"],
+                    default=m.balance_strategy)
+    ap.add_argument("--bias-rate", type=float, default=m.bias_update_rate)
     ap.add_argument("--seq", type=int, default=1024)
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--grad-accum", type=int, default=8)
