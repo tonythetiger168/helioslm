@@ -1,5 +1,69 @@
 # HeliosLM v5 Changelog
 
+## v5.300 (2026-12-22) - native mixture-of-experts model; scale-up path goes MoE
+
+- `examples/native_moe.py`: `NativeMoELM` / `NativeMoEConfig`, the native
+  decoder (same GQA attention, RMSNorm, rotary and tied output as
+  `examples/native_05b.py`) with a routed MoE feed-forward after the first
+  `first_dense_layers` layers, built on
+  `helioslm_v5.src.moe.sigmoid_moe.DeviceLimitedMoE` (sigmoid routing,
+  aux-loss-free selection bias, shared experts). Default = the planned M0
+  ablation size: 20 layers, 48 experts of width 384, top-6, 1 shared,
+  1,195,435,920 parameters / 254,076,816 per token.
+  `parameter_count()` / `active_parameter_count()` match
+  `pretrain.count_params`. Dispatch `grouped` (default, `F.grouped_mm`,
+  no padding), `batched` or `blocked`.
+- `examples/native_pretrain.py --arch moe` (default stays `dense`) with
+  `--experts --top-k --shared-experts --expert-hidden --first-dense
+  --moe-dispatch --balance --bias-rate`; `--layers` defaults to 36 (dense)
+  or 20 (moe). The run identity records the MoE model, its active count and
+  the MoE source digests (dense identities are unchanged, so existing dense
+  runs still resume). After each chunk the per-layer routing-bias spread is
+  appended to `routing.jsonl`.
+- `eval/lm_harness.load_native` loads MoE runs.
+- README, native model scale-up path: stages 2–6 are now MoE (3B-A0.5B,
+  8B-A1B, 16B-A2B, 30B-A3B, 100B-A10B) after an M0 ablation (1.2B-A0.25B vs
+  0.5B dense, 2B tokens each), with the measured B2-MoE vs stage-1-dense
+  comparison that motivates it and cost estimates at 300 TFLOP/s for MoE.
+- Tests (`test_native_moe.py`): meta parameter counts, three dispatch paths
+  agree, causal prefix + gradients + router-bias update, config validation,
+  MoE pretrain kill/resume equals uninterrupted, dense identity unchanged,
+  harness load.
+
+## v5.299 (2026-12-20) - lm-eval adapter loads native model runs
+
+- `helioslm_v5/eval/lm_harness.py`: `load_native` builds
+  `examples/native_05b.NativeLM` from an `examples/native_pretrain.py` run
+  directory (`identity.json` + `ckpt.pt`) and refuses a `tokenizer.json`
+  whose sha256 differs from the run identity. `load_pilot` (and so
+  `--model helioslm --model_args run=...`) picks it when the directory has
+  `identity.json` and no `run.json`.
+- Test: a tiny native run loads through the harness with the same logits
+  as a direct load; a changed tokenizer is refused.
+
+## v5.298 (2026-12-20) - README: native model scale-up path
+
+- README, Product roadmap: new "Native model scale-up path" table with six
+  stages (0.5B trained, then 1.5B, 3B, 7–8B, 14B+/MoE, 70B planned):
+  training tokens, GPU-hours and rough from-scratch cost (6 x params x
+  tokens on H100 SXM at the RunPod on-demand price checked 2026-12-20;
+  stage 1 is the measured RTX 4090 run), BF16 / 8-bit / 4-bit weight memory and target hardware. Docs only.
+
+## v5.296 (2026-12-13) - resume without a second GPU copy of the state
+
+(Merged after the v5.295 entry below with the same number; renumbered.)
+
+- `pretrain()` loads `ckpt.pt` on the CPU and drops the loaded dict once
+  model and optimizer have copied it. Before, a resumed run kept a full
+  model + AdamW copy on the GPU for the rest of the run: the native 0.5B
+  run on a 24 GB GPU went from 18.4 GB to 20.3 GB peak after the first
+  resume and ran out of memory after the second. Loaded values are
+  unchanged, so resume stays bitwise exact.
+- `examples/native_pretrain.py`: `--chunk-steps` (default 10000) sets
+  how many steps each `pretrain()` call runs (bounds are checked between
+  calls), and the finished chunk is garbage-collected before the next.
+- Test: chunked run with CPU-loaded resume equals an uninterrupted run.
+
 ## v5.295 (2026-12-13) - VerilogEval reference self-check reaches 156/156
 
 `python -m helioslm_v5.eval.hdl_bench self-check` printed 154/156 with
@@ -22,18 +86,6 @@ Effect on model scores: a correct answer on Prob082/141/156 was scored
 Tests: `test_hdl_bench.py` (classifier cases, errata applied after the
 sha256 check, cache bytes unchanged).
 
-## v5.295 (2026-12-13) - resume without a second GPU copy of the state
-
-- `pretrain()` loads `ckpt.pt` on the CPU and drops the loaded dict once
-  model and optimizer have copied it. Before, a resumed run kept a full
-  model + AdamW copy on the GPU for the rest of the run: the native 0.5B
-  run on a 24 GB GPU went from 18.4 GB to 20.3 GB peak after the first
-  resume and ran out of memory after the second. Loaded values are
-  unchanged, so resume stays bitwise exact.
-- `examples/native_pretrain.py`: `--chunk-steps` (default 10000) sets
-  how many steps each `pretrain()` call runs (bounds are checked between
-  calls), and the finished chunk is garbage-collected before the next.
-- Test: chunked run with CPU-loaded resume equals an uninterrupted run.
 ## v5.294 (2026-12-13) - bounded, resumable trainer for the native model
 
 PR 2 of `docs/NATIVE_05B_DELIVERY_PLAN_20261213.md` (#348): a trainer for the

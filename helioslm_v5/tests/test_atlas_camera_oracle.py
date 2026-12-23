@@ -48,3 +48,23 @@ class AtlasOracle(unittest.TestCase):
     self.assertEqual([s["index"] for s in r["shots"]],[159,0])
     self.assertAlmostEqual(r["shots"][1]["rotation_degrees"],90)
     self.assertFalse(r["physical_consistency_verified"])
+ def test_duplicate_index_and_mixed_basis_rejected(self):
+    first=shot(0,[0,0,0],[0,0,0,1])
+    duplicate=shot(0,[1,0,0],[0,0,0,1])
+    mixed=shot(1,[1,0,0],[0,0,0,1])
+    mixed["camera"]["extrinsics"]["coordinateSystem"]="rdf"
+    for second in (duplicate,mixed):
+        with self.subTest(second=second), self.assertRaises(ValueError):
+            inspect_shots({"schema":"bitstar.zaolang-shots.v1","shots":[first,second]})
+ def test_analytic_rotation_sign_invariance(self):
+    from math import radians, sin, cos
+    for degrees in (30,90,180):
+        half=radians(degrees)/2
+        for sign in (-1,1):
+            with self.subTest(degrees=degrees,sign=sign):
+                q=[0,0,sign*sin(half),sign*cos(half)]
+                r=inspect_shots({"schema":"bitstar.zaolang-shots.v1","shots":[
+                    shot(0,[0,0,0],[0,0,0,1]),shot(1,[0,0,0],q)]})
+                self.assertIsNone(r["shots"][0]["rotation_degrees"])
+                self.assertAlmostEqual(r["shots"][1]["rotation_degrees"],degrees,places=7)
+                self.assertFalse(r["physical_consistency_verified"])

@@ -1324,6 +1324,8 @@ FOLDED_SIDECARS = {
     'test_native_cpu_runner': 'test_native_groundwork_suite',
     'test_native_corpus_review_audit': 'test_native_groundwork_suite',
     'test_native_pretrain': 'test_native_pretrain_suite',
+    'test_native_moe': 'test_native_moe_suite',
+    'test_atlas_camera_oracle': 'test_atlas_camera_oracle_suite',
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -4537,7 +4539,8 @@ def test_native_pretrain_suite():
              'test_bench_reports_capacity_and_cleans_up',
              'test_pretrain_factory_interface',
              'test_chunks_resume_from_cpu_and_match',
-             'test_resume_loads_checkpoint_on_cpu_and_releases_container'}
+             'test_resume_loads_checkpoint_on_cpu_and_releases_container',
+             'test_harness_loads_native_run'}
     _drift_guard(m, names)
     threads, rng = torch.get_num_threads(), torch.get_rng_state()
     try:
@@ -4547,4 +4550,59 @@ def test_native_pretrain_suite():
     finally:
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
-    _pass('test_native_pretrain_suite', '7 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench')
+    _pass('test_native_pretrain_suite', '8 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench, harness load')
+
+
+def test_native_moe_suite():
+    """v5.300 native mixture-of-experts model and --arch moe pretraining."""
+    import inspect
+    import torch
+    from helioslm_v5.tests import test_native_moe as m
+    names = {'test_default_m0_size_meta_count',
+             'test_counts_match_modules_for_tiny_variants',
+             'test_dispatch_paths_agree',
+             'test_causal_prefix_gradients_and_router_bias_update',
+             'test_config_validation',
+             'test_moe_pretrain_resume_identity_and_routing_log',
+             'test_dense_identity_has_no_moe_sources',
+             'test_harness_loads_moe_run'}
+    _drift_guard(m, names)
+    threads, rng = torch.get_num_threads(), torch.get_rng_state()
+    try:
+        torch.set_num_threads(1)
+        for name in sorted(names):
+            fn = getattr(m, name)
+            if inspect.signature(fn).parameters:
+                with tempfile.TemporaryDirectory() as directory:
+                    fn(Path(directory))
+            else:
+                fn()
+    finally:
+        torch.set_num_threads(threads)
+        torch.set_rng_state(rng)
+    _pass('test_native_moe_suite', '8 CPU cases: M0 parameter counts, dispatch paths agree, router-bias update, config validation, MoE kill/resume, dense identity unchanged, harness load')
+
+def test_atlas_camera_oracle_suite():
+    """All deterministic camera metadata oracle regressions run in the daily gate."""
+    import unittest
+    from helioslm_v5.tests import test_atlas_camera_oracle as m
+    expected = {
+        "test_motion",
+        "test_invalid",
+        "test_rejects_malformed_numeric_camera",
+        "test_rejects_invalid_shape",
+        "test_normalizes_near_unit_quaternions",
+        "test_rejects_nonfinite_derived_translation",
+        "test_valid_rotation_and_order",
+        "test_duplicate_index_and_mixed_basis_rejected",
+        "test_analytic_rotation_sign_invariance",
+    }
+    _drift_guard(m.AtlasOracle, expected)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(m.AtlasOracle)
+    result = unittest.TestResult()
+    suite.run(result)
+    assert result.testsRun == len(expected) and result.wasSuccessful() and not result.skipped, (
+        f"Atlas camera oracle: ran={result.testsRun}, expected={len(expected)}, "
+        f"failures={result.failures}, errors={result.errors}, skipped={result.skipped}")
+    _pass("test_atlas_camera_oracle_suite",
+          f"{result.testsRun} CPU metadata-only tests executed")
