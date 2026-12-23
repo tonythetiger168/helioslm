@@ -4560,6 +4560,7 @@ def test_native_moe_suite():
     names = {'test_default_m0_size_meta_count',
              'test_counts_match_modules_for_tiny_variants',
              'test_dispatch_paths_agree',
+             'test_routing_diagnostic',
              'test_causal_prefix_gradients_and_router_bias_update',
              'test_config_validation',
              'test_moe_pretrain_resume_identity_and_routing_log',
@@ -4579,4 +4580,4 @@ def test_native_moe_suite():
     finally:
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
-    _pass('test_native_moe_suite', '8 CPU cases: M0 parameter counts, dispatch paths agree, router-bias update, config validation, MoE kill/resume, dense identity unchanged, harness load')
+    _pass('test_native_moe_suite', '9 CPU cases: M0 parameter counts, dispatch paths and gradients, routing diagnostic, router-bias update, config validation, MoE kill/resume, dense identity unchanged, harness load')

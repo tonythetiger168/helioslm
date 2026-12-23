@@ -48,17 +48,91 @@ def test_counts_match_modules_for_tiny_variants():
         assert p["active"] == c.active_parameter_count()
 
 
+def test_routing_diagnostic():
+    from examples.native_moe_ablation import routing_metrics, routing_gate, run
+
+    uniform = routing_metrics([4, 4, 4, 4])
+    assert uniform["cv"] == 0 and uniform["entropy"] == 1
+    assert uniform["gini"] == 0 and uniform["dead_experts"] == 0
+    collapsed = routing_metrics([16, 0, 0, 0])
+    assert collapsed["gini"] == .75 and collapsed["dead_experts"] == 3
+    assert collapsed["entropy"] == 0
+    base = [{"seed": 1, "layers": [collapsed], "val_loss": 1.0}]
+    balanced = [{"seed": 1, "layers": [uniform], "val_loss": 1.0}]
+    assert routing_gate(base, balanced)["passes"]
+    assert not routing_gate(base, base)["passes"]
+    with pytest.raises(ValueError):
+        routing_metrics([0, 0])
+    report = run(2)
+    assert report["active_parameter_proxy_relative_delta"] <= .01
+    assert len(report["runs"]) == 3
+    for mode, rows in report["runs"].items():
+        assert len(rows) == 3
+        for row in rows:
+            assert row["training_tokens"] == 48
+            if mode != "dense":
+                assert len(row["layers"]) == 2
+                assert all(layer["routed_slots"] == 96 for layer in row["layers"])
+
+
 def test_dispatch_paths_agree():
+    from unittest.mock import patch
+    from helioslm_v5.src.moe import sigmoid_moe
+
     torch.manual_seed(7)
     ref = NativeMoELM(tiny(dispatch="blocked")).eval()
     ids = torch.randint(0, 41, (2, 12))
-    with torch.inference_mode():
-        want = ref(ids)
-    for disp in ("batched", "grouped"):
+
+    def run(model):
+        logits = model(ids)
+        logits.square().mean().backward()
+        return logits.detach(), {name: p.grad for name, p in model.named_parameters()}
+
+    want, grads = run(ref)
+
+    def check(disp):
         other = NativeMoELM(tiny(dispatch=disp)).eval()
         other.load_state_dict(ref.state_dict())
-        with torch.inference_mode():
-            torch.testing.assert_close(other(ids), want, rtol=1e-5, atol=1e-5)
+        got, other_grads = run(other)
+        torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+        assert other_grads.keys() == grads.keys()
+        for name, expected in grads.items():
+            actual = other_grads[name]
+            if expected is None:
+                assert actual is None, name
+            else:
+                assert actual is not None and torch.isfinite(actual).all(), name
+                torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-5)
+
+    check("batched")
+    with patch.object(sigmoid_moe, "HAS_GROUPED_MM", False):
+        check("grouped")  # explicit padded fallback
+
+    def reference_grouped_mm(x, weights, *, offs):
+        # Independent, differentiable segment-wise matmul oracle. This exercises
+        # the unpadded dispatch algorithm, not a hardware grouped-mm kernel.
+        ends = offs.tolist()
+        assert ends[-1] == x.shape[0]
+        starts = [0] + ends[:-1]
+        assert all(a < b for a, b in zip(starts, ends))
+        assert weights.shape[0] == len(ends)
+        return torch.cat([x[a:b] @ weights[i]
+                          for i, (a, b) in enumerate(zip(starts, ends))])
+
+    with patch.object(sigmoid_moe, "HAS_GROUPED_MM", True), patch.object(
+            sigmoid_moe.F, "grouped_mm", create=True, side_effect=reference_grouped_mm) as spy:
+        check("grouped")
+        assert spy.call_count == 2 * tiny().moe_layers
+
+    native = getattr(sigmoid_moe.F, "grouped_mm", None)
+    if native is None:
+        print("grouped_mm native kernel unavailable; only algorithm oracle/fallback verified")
+    else:
+        # Never count fallback or the reference implementation as native evidence.
+        with patch.object(sigmoid_moe, "HAS_GROUPED_MM", True), patch.object(
+                sigmoid_moe.F, "grouped_mm", wraps=native) as spy:
+            check("grouped")
+            assert spy.call_count == 2 * tiny().moe_layers
 
 
 def test_causal_prefix_gradients_and_router_bias_update():

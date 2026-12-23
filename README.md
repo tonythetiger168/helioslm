@@ -618,13 +618,13 @@ HeliosLM aims to evolve from a verifiable, modifiable LLM research stack into an
 | Product generation | Target model | Total parameters | Active parameters / token | Architecture | Proposed deliverable |
 | --- | --- | ---: | ---: | --- | --- |
 | **v1.0 — Foundation** | HeliosLM Lite | **0.5B** | 0.5B | Dense | Reproducible training/inference, CLI, tests, developer preview |
-| **v2.0 — Training & API** | HeliosLM Base | **3B** | 3B | Dense | Data pipeline, SFT/LoRA, checkpoints, evaluation, SDK/API |
+| **v2.0 — Training & API** | HeliosLM Base | **3B** | ~0.5B | MoE (proposed native stage 2) | Data pipeline, SFT/LoRA, checkpoints, evaluation, SDK/API |
 | **v3.0 — Advanced MoE / Code** | HeliosLM MoE | **30B** | ~3B | MoE | Expert routing, quantized serving, HeliosLM Code beta |
 | **v4.0 — Reasoning / Cloud** | HeliosLM Reasoner | **100B** | ~10B | MoE | Reasoning, coding agent, cloud API, metering and safety gates |
 | **v5.0 — Pro / Enterprise** | HeliosLM Pro | **300B** | ~20B | MoE | Multimodal/long-context R&D, enterprise pilot, distributed serving |
 | **v6.0 — Frontier** | HeliosLM Frontier | **1T (1,000B)** | ~40B | MoE | Frontier research candidate; competitive performance on defined evaluations |
 
-**None of these six generations is trained yet; all are planned (v6.0 is not scheduled).** The models you can download now are the Gemma 4–based previews under [Local models](#local-models-by-gpu-memory). These are **stretch targets, not mandatory training commitments**. A version may ship with a smaller verified model if quality, economics or safety gates are not met. The 1T target is contingent on major external funding, training data rights, infrastructure and distributed-systems validation; matching parameter count alone does not imply matching the capabilities of any existing frontier model.
+**None of these six product generations has passed product promotion; all are planned (v6.0 is not scheduled).** The downloadable research checkpoints include the Gemma 4–based previews and the native 0.5B dense base below. These are **stretch targets, not mandatory training commitments**. A version may ship with a smaller verified model if quality, economics or safety gates are not met. The 1T target is contingent on major external funding, training data rights, infrastructure and distributed-systems validation; matching parameter count alone does not imply matching the capabilities of any existing frontier model.
 
 ### Native model scale-up path (proposed, updated 2026-12-22) · 自研模型擴展路線
 
@@ -654,7 +654,8 @@ The dense run used about 2.5 times the training compute (6 × per-token paramete
 - Memory figures are weights only and count **all** parameters: an MoE model must hold every expert even though each token uses a few. Leave another 20–30% for the context (KV cache). On a small GPU, llama.cpp can keep the routed experts in system RAM (`--cpu-moe`, see "Expert offload" below).
 - Training memory also follows the total: AdamW in fp32 needs about 16 bytes per parameter, so M0 and stage 2 fit one 48–80 GB GPU, stage 3 needs 2 or more, stages 4 and up need expert parallelism across several GPUs.
 - 4-bit quantization costs a little accuracy; below 3 bits the loss becomes clear.
-- Each stage starts only after the previous stage's evaluation is reviewed; stage 2 starts only if M0 shows the MoE reaching a lower held-out loss than the dense model for the same training compute.
+- The 1B–16B native milestones (M0 1.2B, stage 2 3B, stage 3 8B, stage 4 16B) are research stages, not six product releases. The 3B-A0.5B target aligns with proposed product v2.0; 8B/16B are intermediate research gates before the larger product targets. No intermediate size is claimed trained.
+- Each stage starts only after the previous stage's evaluation is reviewed; stage 2 starts only if M0 shows the MoE reaching a lower held-out loss than the dense model for the same training compute. The 2B-token-each table is an equal-token comparison, not equal compute. Report a separate matched-compute comparison (actual measured FLOPs where feasible; otherwise explicitly labeled active-parameter proxy). B2/stage 1 used different token budgets and active sizes; their comparison is directional, not a controlled ablation.
 - From stage 4 up, training from scratch is costly; the practical route there is fine-tuning an open base model, while native models up to stage 3 are kept as in-house technology.
 
 ### Deployment series (proposed, 2026-10-23)
@@ -666,8 +667,8 @@ Each generation above is trained once; the deployment series below are cut from 
 | Series | GPU memory | Example hardware | Model | Quantization | Weights (est.) | Default context | Source generation |
 | --- | --- | --- | --- | --- | ---: | --- | --- |
 | **L-Edge** | none, ≤ 8 GB RAM | laptop CPU, Raspberry Pi 5, phone NPU | 0.5B dense | Q4_K_M / Q8_0 | 0.3 / 0.5 GB | 8K | v1.0 |
-| **L8** | 8 GB | RTX 4060, 3060 Ti | 3B dense | Q4_K_M (Q8_0 optional) | 1.8 / 3.2 GB | 32K | v2.0 |
-| **L16** | 12–16 GB | RTX 3060 12GB, 4070, 4060 Ti / 5060 Ti 16GB | 3B dense, or 30B-A3B with routed experts in system RAM | BF16; Q4_K_M | 6.0 GB; 18 GB | 128K; 16K | v2.0, v3.0 |
+| **L8** | 8 GB | RTX 4060, 3060 Ti | 3B-A0.5B MoE (planned) | Q4_K_M (Q8_0 optional) | 1.8 / 3.2 GB | 32K | v2.0 |
+| **L16** | 12–16 GB | RTX 3060 12GB, 4070, 4060 Ti / 5060 Ti 16GB | 3B-A0.5B MoE, or 30B-A3B with routed experts in system RAM | BF16; Q4_K_M | 6.0 GB; 18 GB | 128K; 16K | v2.0, v3.0 |
 | **L24** | 24–32 GB | RTX 3090, 4090, 5090; 32 GB unified memory (RTX Spark laptops, Ryzen AI Max+ 395, Mac) | 30B-A3B MoE | Q4_K_M (Q6_K on 32 GB) | 18 GB | 32K (128K on 32 GB) | v3.0 |
 | **L48+** | 48–96 GB | RTX PRO 6000 96GB, 2×24 GB, 64–96 GB unified memory (RTX Spark laptops, Ryzen AI Max+ 395, Mac) | 30B-A3B, or 100B-A10B | Q8_0 / BF16; Q4_K_M | 32 / 60 GB; 61 GB | 128K | v3.0, v4.0 |
 | **L128** | 128 GB unified memory | NVIDIA DGX Spark, AMD Ryzen AI Max+ 395, Mac (M4 / M5 series incl. Max / Ultra) 128 GB | 100B-A10B, or 30B-A3B | Q4_K_M; Q8_0 / BF16 | 61 GB; 32 / 60 GB | 128K | v4.0, v3.0 |
