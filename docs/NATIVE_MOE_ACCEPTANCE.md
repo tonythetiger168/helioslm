@@ -56,6 +56,13 @@ absorbed projection, left-padding and packed-position checks:
 
 `python -m pytest -q helioslm_v5/tests/test_v5_cases.py -k 'mla or packed_positions'`
 
+The expanded tests compare each mode's causal prefix after perturbing only
+future tokens, same-weight absorbed/expanded input and parameter gradients
+(FP32 tolerance 1e-4 for existing v5 MLA), and logical KV payload bytes
+against an independently calculated same-dtype GQA and MHA baseline.
+The saving versus MHA is not interchangeable with the saving versus GQA,
+and logical bytes are not measured peak VRAM.
+
 For a future native MLA candidate, keep the MoE, data, optimizer and context
 fixed; compare dense-reference and absorbed MLA outputs/gradients/cache
 decoding on identical weights with causal and padding masks. Only compare
