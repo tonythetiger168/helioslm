@@ -1,5 +1,35 @@
 # HeliosLM v5 Changelog
 
+## v5.300 (2026-12-22) - native mixture-of-experts model; scale-up path goes MoE
+
+- `examples/native_moe.py`: `NativeMoELM` / `NativeMoEConfig`, the native
+  decoder (same GQA attention, RMSNorm, rotary and tied output as
+  `examples/native_05b.py`) with a routed MoE feed-forward after the first
+  `first_dense_layers` layers, built on
+  `helioslm_v5.src.moe.sigmoid_moe.DeviceLimitedMoE` (sigmoid routing,
+  aux-loss-free selection bias, shared experts). Default = the planned M0
+  ablation size: 20 layers, 48 experts of width 384, top-6, 1 shared,
+  1,195,435,920 parameters / 254,076,816 per token.
+  `parameter_count()` / `active_parameter_count()` match
+  `pretrain.count_params`. Dispatch `grouped` (default, `F.grouped_mm`,
+  no padding), `batched` or `blocked`.
+- `examples/native_pretrain.py --arch moe` (default stays `dense`) with
+  `--experts --top-k --shared-experts --expert-hidden --first-dense
+  --moe-dispatch --balance --bias-rate`; `--layers` defaults to 36 (dense)
+  or 20 (moe). The run identity records the MoE model, its active count and
+  the MoE source digests (dense identities are unchanged, so existing dense
+  runs still resume). After each chunk the per-layer routing-bias spread is
+  appended to `routing.jsonl`.
+- `eval/lm_harness.load_native` loads MoE runs.
+- README, native model scale-up path: stages 2–6 are now MoE (3B-A0.5B,
+  8B-A1B, 16B-A2B, 30B-A3B, 100B-A10B) after an M0 ablation (1.2B-A0.25B vs
+  0.5B dense, 2B tokens each), with the measured B2-MoE vs stage-1-dense
+  comparison that motivates it and cost estimates at 300 TFLOP/s for MoE.
+- Tests (`test_native_moe.py`): meta parameter counts, three dispatch paths
+  agree, causal prefix + gradients + router-bias update, config validation,
+  MoE pretrain kill/resume equals uninterrupted, dense identity unchanged,
+  harness load.
+
 ## v5.299 (2026-12-20) - lm-eval adapter loads native model runs
 
 - `helioslm_v5/eval/lm_harness.py`: `load_native` builds

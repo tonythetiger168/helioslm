@@ -626,25 +626,36 @@ HeliosLM aims to evolve from a verifiable, modifiable LLM research stack into an
 
 **None of these six generations is trained yet; all are planned (v6.0 is not scheduled).** The models you can download now are the Gemma 4–based previews under [Local models](#local-models-by-gpu-memory). These are **stretch targets, not mandatory training commitments**. A version may ship with a smaller verified model if quality, economics or safety gates are not met. The 1T target is contingent on major external funding, training data rights, infrastructure and distributed-systems validation; matching parameter count alone does not imply matching the capabilities of any existing frontier model.
 
-### Native model scale-up path (proposed, 2026-12-20) · 自研模型擴展路線
+### Native model scale-up path (proposed, updated 2026-12-22) · 自研模型擴展路線
 
-This path covers HeliosLM's own from-scratch (native) dense models, separate from the Gemma 4–based previews. Stage 1 is trained and public as [`chienhsinlin/helioslm-native-0.5b-base`](https://huggingface.co/chienhsinlin/helioslm-native-0.5b-base) (built with `examples/native_05b.py` and `examples/native_pretrain.py`); every later stage is **planned, not trained**.
+This path covers HeliosLM's own from-scratch (native) models, separate from the Gemma 4–based previews. Stage 1 is a dense model, trained and public as [`chienhsinlin/helioslm-native-0.5b-base`](https://huggingface.co/chienhsinlin/helioslm-native-0.5b-base) (built with `examples/native_05b.py` and `examples/native_pretrain.py`). **From stage 2 on, the native models are mixture-of-experts (MoE)** (`examples/native_moe.py`, `examples/native_pretrain.py --arch moe`): many small routed experts per layer, a few chosen per token, plus an always-on shared expert, with sigmoid routing and aux-loss-free load balancing. "16B-A2B" means 16B parameters in total, about 2B used per token. Every stage after stage 1 is **planned, not trained**.
 
-**How the cost is estimated.** Stage 1 is the measured run: 121.2 h on one RTX 4090 (RunPod secure cloud, US$0.89/h), about 69 TFLOP/s sustained. Stages 2–6 are **rough estimates**: training compute = 6 × parameters × tokens (about 20 tokens per parameter), on H100 SXM 80GB at RunPod's secure-cloud on-demand price of **US$4.39 per GPU-hour** (checked 2026-12-20; community cloud was US$2.69), assuming 400 TFLOP/s sustained per GPU (about 40% utilization). Restarts, evaluation and storage typically add 10–20%. Prices change; these are not quotes or commitments.
+**Why MoE from stage 2.** Two native pretraining runs on the same corpus and the same held-out set (both 32,768 tokens per step on one RTX 4090; logs in the run directories):
 
-| Stage | Size | Training tokens | GPU-hours | From-scratch cost (est.) | BF16 weights | 8-bit | 4-bit | Runs on |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| **1** (trained) | 0.5B | 10B | 121 (RTX 4090) | US$108 (measured) | 1 GB | 0.5 GB | 0.3 GB | phone, CPU |
-| **2** | 1.5B | 30B | ~190 (H100) | ~US$830 | 3 GB | 1.5 GB | 1 GB | laptop, Jetson |
-| **3** | 3B | 60B | ~750 (H100) | ~US$3,300 | 6 GB | 3 GB | 2 GB | 8 GB GPU, robots |
-| **4** | 7–8B | 140B | ~4,100–4,700 (H100) | ~US$18,000–21,000 | 16 GB | 8 GB | 5 GB | 16 GB GPU |
-| **5** | 14B+ or MoE | 280B and up | ~16,000+ (H100) | ~US$72,000 and up | 28 GB | 14 GB | 8 GB | 24–48 GB GPU |
-| **6** | 70B | 1.4T | ~410,000 (H100) | ~US$1.8M | 140 GB | 70 GB | 40 GB | 1× 80 GB GPU (4-bit) or 2× |
+| Run | Parameters (total / per token) | Training tokens | GPU-hours | Final val loss (nats/token) | Val bits/byte |
+| --- | --- | ---: | ---: | ---: | ---: |
+| B2 (MoE, `examples/pilot_100m.py --arch moe`) | 380M / 280M | 7.0B | 76.8 | 2.896 | 0.953 |
+| Stage 1 (dense, `examples/native_pretrain.py`) | 496M / 496M | 10.0B | 121.2 | 2.836 | 0.934 |
 
-- Memory figures are weights only; leave another 20–30% for the context (KV cache).
+The dense run used about 2.5 times the training compute (6 × per-token parameters × tokens) for a 0.06 lower loss. B2 was only mildly sparse (total 1.36 times per-token) and ran at 25.8k tokens/s against 23.5k for the dense run, so the next MoE uses finer experts (default 48 experts, 6 chosen, 1 shared: 1.20B total / 0.25B per token) and the unpadded grouped-GEMM dispatch (`--moe-dispatch grouped`, `F.grouped_mm`). Stage M0 checks this at small scale before any larger run.
+
+**How the cost is estimated.** Stage 1 is the measured run: 121.2 h on one RTX 4090 (RunPod secure cloud, US$0.89/h). Later stages are **rough estimates**: training compute = 6 × per-token parameters × tokens, on H100 SXM 80GB at RunPod's secure-cloud on-demand price of **US$4.39 per GPU-hour** (checked 2026-12-20; community cloud was US$2.69), assuming 300 TFLOP/s sustained per GPU for MoE (400 for dense; routing and expert dispatch lower utilization). Restarts, evaluation and storage typically add 10–20%. Prices change; these are not quotes or commitments.
+
+| Stage | Size (total / per token) | Architecture | Training tokens | GPU-hours | From-scratch cost (est.) | BF16 weights | 8-bit | 4-bit | Runs on |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **1** (trained) | 0.5B / 0.5B | Dense | 10B | 121 (RTX 4090) | US$108 (measured) | 1 GB | 0.5 GB | 0.3 GB | phone, CPU |
+| **M0** (ablation) | 1.2B-A0.25B vs 0.5B dense | MoE vs dense | 2B each | ~7 (H100) | ~US$30 | – | – | – | research only |
+| **2** | 3B-A0.5B | MoE | 60B | ~170 (H100) | ~US$730 | 6 GB | 3 GB | 2 GB | laptop, Jetson |
+| **3** | 8B-A1B | MoE | 150B | ~830 (H100) | ~US$3,700 | 16 GB | 8 GB | 5 GB | 8–12 GB GPU, 16 GB laptop |
+| **4** | 16B-A2B | MoE | 300B | ~3,300 (H100, multi-GPU) | ~US$15,000 | 32 GB | 16 GB | 10 GB | 12–16 GB GPU |
+| **5** | 30B-A3B | MoE | 600B | ~10,000 (H100, multi-GPU) | ~US$44,000 | 60 GB | 30 GB | 18 GB | 24 GB GPU |
+| **6** | 100B-A10B | MoE | 2T | ~111,000 (H100 cluster) | ~US$490,000 | 200 GB | 100 GB | 61 GB | 80 GB GPU (4-bit) or 2× |
+
+- Memory figures are weights only and count **all** parameters: an MoE model must hold every expert even though each token uses a few. Leave another 20–30% for the context (KV cache). On a small GPU, llama.cpp can keep the routed experts in system RAM (`--cpu-moe`, see "Expert offload" below).
+- Training memory also follows the total: AdamW in fp32 needs about 16 bytes per parameter, so M0 and stage 2 fit one 48–80 GB GPU, stage 3 needs 2 or more, stages 4 and up need expert parallelism across several GPUs.
 - 4-bit quantization costs a little accuracy; below 3 bits the loss becomes clear.
-- Each stage starts only after the previous stage's evaluation is reviewed.
-- From stage 4 up, training from scratch is costly; the practical route there is fine-tuning an open base model, while native models at 1.5B–3B are kept as in-house technology.
+- Each stage starts only after the previous stage's evaluation is reviewed; stage 2 starts only if M0 shows the MoE reaching a lower held-out loss than the dense model for the same training compute.
+- From stage 4 up, training from scratch is costly; the practical route there is fine-tuning an open base model, while native models up to stage 3 are kept as in-house technology.
 
 ### Deployment series (proposed, 2026-10-23)
 

@@ -57,14 +57,19 @@ def load_native(run, data, device="cpu", checkpoint="ckpt.pt"):
     if str(repo) not in sys.path:
         sys.path.insert(0, str(repo))
     from examples.native_05b import NativeConfig
-    from examples.native_pretrain import NativeTrainLM
+    from examples.native_moe import NativeMoEConfig
+    from examples.native_pretrain import NativeMoETrainLM, NativeTrainLM
     run, data = Path(run), Path(data)
     ident = json.loads((run / "identity.json").read_text())
     tok_path = data / "tokenizer.json"
     if hashlib.sha256(tok_path.read_bytes()).hexdigest() != ident["tokenizer_sha256"]:
         raise ValueError("tokenizer in --data is not the one this run trained on")
-    cfg = NativeConfig(**ident["config"])
-    model = NativeTrainLM(cfg)
+    if ident.get("model") == "native_moe.NativeMoELM":
+        cfg = NativeMoEConfig(**ident["config"])
+        model = NativeMoETrainLM(cfg)
+    else:
+        cfg = NativeConfig(**ident["config"])
+        model = NativeTrainLM(cfg)
     state = torch.load(run / checkpoint, map_location="cpu", weights_only=True)
     model.load_state_dict(state["model"])
     return model.to(device).eval(), Tokenizer.from_file(str(tok_path)), ident["seq"]
