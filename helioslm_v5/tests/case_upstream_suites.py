@@ -4529,6 +4529,33 @@ def test_native_groundwork_suite():
     _pass('test_native_groundwork_suite', '22 CPU cases; CUDA validated separately')
 
 
+def test_atlas_camera_oracle_suite():
+    """All deterministic camera metadata oracle regressions run in the daily gate."""
+    import unittest
+    from helioslm_v5.tests import test_atlas_camera_oracle as m
+    expected = {
+        "test_motion",
+        "test_invalid",
+        "test_rejects_malformed_numeric_camera",
+        "test_rejects_invalid_shape",
+        "test_normalizes_near_unit_quaternions",
+        "test_rejects_nonfinite_derived_translation",
+        "test_valid_rotation_and_order",
+        "test_duplicate_index_and_mixed_basis_rejected",
+        "test_analytic_rotation_sign_invariance",
+    }
+    _drift_guard(m.AtlasOracle, expected)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(m.AtlasOracle)
+    result = unittest.TestResult()
+    suite.run(result)
+    assert result.testsRun == len(expected) and result.wasSuccessful() and not result.skipped, (
+        f"Atlas camera oracle: ran={result.testsRun}, expected={len(expected)}, "
+        f"failures={result.failures}, errors={result.errors}, skipped={result.skipped}")
+    _pass("test_atlas_camera_oracle_suite",
+          f"{result.testsRun} CPU metadata-only tests executed")
+
+
+
 def test_native_pretrain_suite():
     """v5.294 bounded, resumable native pretraining (tiny CPU runs)."""
     import torch
@@ -4581,28 +4608,3 @@ def test_native_moe_suite():
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
     _pass('test_native_moe_suite', '8 CPU cases: M0 parameter counts, dispatch paths agree, router-bias update, config validation, MoE kill/resume, dense identity unchanged, harness load')
-
-def test_atlas_camera_oracle_suite():
-    """All deterministic camera metadata oracle regressions run in the daily gate."""
-    import unittest
-    from helioslm_v5.tests import test_atlas_camera_oracle as m
-    expected = {
-        "test_motion",
-        "test_invalid",
-        "test_rejects_malformed_numeric_camera",
-        "test_rejects_invalid_shape",
-        "test_normalizes_near_unit_quaternions",
-        "test_rejects_nonfinite_derived_translation",
-        "test_valid_rotation_and_order",
-        "test_duplicate_index_and_mixed_basis_rejected",
-        "test_analytic_rotation_sign_invariance",
-    }
-    _drift_guard(m.AtlasOracle, expected)
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(m.AtlasOracle)
-    result = unittest.TestResult()
-    suite.run(result)
-    assert result.testsRun == len(expected) and result.wasSuccessful() and not result.skipped, (
-        f"Atlas camera oracle: ran={result.testsRun}, expected={len(expected)}, "
-        f"failures={result.failures}, errors={result.errors}, skipped={result.skipped}")
-    _pass("test_atlas_camera_oracle_suite",
-          f"{result.testsRun} CPU metadata-only tests executed")
