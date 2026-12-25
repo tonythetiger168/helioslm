@@ -1325,6 +1325,7 @@ FOLDED_SIDECARS = {
     'test_native_corpus_review_audit': 'test_native_groundwork_suite',
     'test_native_pretrain': 'test_native_pretrain_suite',
     'test_native_moe': 'test_native_moe_suite',
+    'test_atlas_camera_oracle': 'test_atlas_camera_oracle_suite',
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -4526,6 +4527,33 @@ def test_native_groundwork_suite():
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
     _pass('test_native_groundwork_suite', '22 CPU cases; CUDA validated separately')
+
+
+def test_atlas_camera_oracle_suite():
+    """All deterministic camera metadata oracle regressions run in the daily gate."""
+    import unittest
+    from helioslm_v5.tests import test_atlas_camera_oracle as m
+    expected = {
+        "test_motion",
+        "test_invalid",
+        "test_rejects_malformed_numeric_camera",
+        "test_rejects_invalid_shape",
+        "test_normalizes_near_unit_quaternions",
+        "test_rejects_nonfinite_derived_translation",
+        "test_valid_rotation_and_order",
+        "test_duplicate_index_and_mixed_basis_rejected",
+        "test_analytic_rotation_sign_invariance",
+    }
+    _drift_guard(m.AtlasOracle, expected)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(m.AtlasOracle)
+    result = unittest.TestResult()
+    suite.run(result)
+    assert result.testsRun == len(expected) and result.wasSuccessful() and not result.skipped, (
+        f"Atlas camera oracle: ran={result.testsRun}, expected={len(expected)}, "
+        f"failures={result.failures}, errors={result.errors}, skipped={result.skipped}")
+    _pass("test_atlas_camera_oracle_suite",
+          f"{result.testsRun} CPU metadata-only tests executed")
+
 
 
 def test_native_pretrain_suite():
