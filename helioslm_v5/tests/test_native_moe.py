@@ -138,9 +138,37 @@ def test_dispatch_paths_agree():
 def test_causal_prefix_gradients_and_router_bias_update():
     torch.manual_seed(31)
     m = NativeMoELM(tiny())
-    ids = torch.randint(0, 41, (2, 10)); other = ids.clone(); other[:, 6:] = (other[:, 6:] + 1) % 41
+    ids = torch.randint(0, 41, (2, 10))
+    prefix_len = 6
+    other = ids.clone()
+    other[:, prefix_len:] = (other[:, prefix_len:] + 1) % 41
+
+    # The grouped/padded GEMM shape depends on how many tokens use each
+    # expert. Compare to a blocked run that never sees the suffix, while
+    # checking causal isolation separately with a zero-gradient oracle.
+    reference = NativeMoELM(tiny(dispatch="blocked")).eval()
+    reference.load_state_dict(m.state_dict())
+    m.eval()
     with torch.no_grad():
-        torch.testing.assert_close(m(ids)[:, :6], m(other)[:, :6], rtol=0, atol=0)
+        expected = reference(ids[:, :prefix_len])
+        for inputs in (ids, other):
+            torch.testing.assert_close(
+                m(inputs)[:, :prefix_len], expected, rtol=1e-6, atol=1e-7,
+            )
+
+    # Differentiate through the actual forward, using the per-position
+    # embedding output rather than the shared input/output weight.
+    embeddings = []
+    with m.embedding.register_forward_hook(
+            lambda _module, _args, output: embeddings.append(output)):
+        logits = m(ids)
+    assert len(embeddings) == 1
+    (grad,) = torch.autograd.grad(logits[:, :prefix_len].square().sum(), embeddings[0])
+    assert torch.isfinite(grad).all()
+    assert torch.count_nonzero(grad[:, :prefix_len]) > 0
+    assert torch.count_nonzero(grad[:, prefix_len:]) == 0
+
+    m.train()
     loss = m.loss(ids); loss.backward()
     assert torch.isfinite(loss)
     for name, p in m.named_parameters():
