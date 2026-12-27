@@ -2,12 +2,19 @@
 
 Synthetic cyclic tokens diagnose the implementation, not language quality.
 Run from the repository root: python -m examples.native_moe_ablation --steps 1000
+With no seed flags, the routing gate uses the fixed seeds 7, 31, and 73.
+Use --seed SEED or --seeds SEED [SEED ...] for the shared A/B report format.
 No model downloads, checkpoints, network, or GPU allocation.
 """
 import argparse
 import json
 import math
 import statistics
+import sys
+from pathlib import Path
+
+
+DEFAULT_SEEDS = (7, 31, 73)
 
 
 def routing_metrics(counts):
@@ -55,7 +62,7 @@ def routing_gate(baseline, candidate):
             and max_loss_ratio <= 1.01 and no_dead}
 
 
-def run(steps):
+def run(steps, seeds=DEFAULT_SEEDS):
     import torch
     from examples.native_05b import NativeConfig, NativeLM
     from examples.native_moe import NativeMoEConfig, NativeMoELM
@@ -125,7 +132,7 @@ def run(steps):
                 "training_tokens": steps * batch * seq,
                 "window_steps": window, "layers": [routing_metrics(c) for c in counts]}
 
-    rows = {mode: [trial(seed, mode) for seed in (7, 31, 73)]
+    rows = {mode: [trial(seed, mode) for seed in seeds]
             for mode in ("no_bias", "heuristic", "dense")}
     paired_ratios = [m["val_loss"] / d["val_loss"]
                      for m, d in zip(rows["heuristic"], rows["dense"])]
@@ -138,10 +145,33 @@ def run(steps):
                                  "passes": statistics.median(paired_ratios) <= 1.01}}
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--steps", type=int, default=100)
-    args = parser.parse_args()
+def experiment(args):
+    """Return all three paired arms and their diagnostics for one seed."""
+    return {"experiment": "native MoE routing and matched-active-parameter probe",
+            "results": run(args.steps, (args.seed,))}
+
+
+def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from helioslm_v5.eval import multiseed
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--steps", type=int, default=100)
+    multiseed.add_seed_args(ap, default=None)
+    ap.add_argument("--output", type=Path)
+    args = ap.parse_args()
     if not 1 <= args.steps <= 1000:
-        parser.error("--steps must be between 1 and 1000")
-    print(json.dumps(run(args.steps), indent=2, allow_nan=False))
+        ap.error("--steps must be between 1 and 1000")
+
+    if args.seed is None and args.seeds is None:
+        payload = run(args.steps)
+    else:
+        payload = multiseed.run(args, experiment)
+    report = json.dumps(payload, indent=2, allow_nan=False)
+    if args.output is not None:
+        args.output.write_text(report + "\n", encoding="utf-8")
+    print(report)
+
+
+if __name__ == "__main__":
+    main()
