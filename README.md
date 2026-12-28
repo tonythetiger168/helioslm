@@ -794,3 +794,127 @@ thinking mode, sampling settings, token caps and every planned question/seed/sam
 Missing metadata or attempts block comparison; empty/error attempts remain in the
 denominator and unobserved metrics stay unknown. Fixture correctness scores are
 suppressed. See [the offline comparison schema and commands](docs/EVAL_COMPARISON.md).
+
+## Appendix: AI EDA closed-loop plan (HeliosLM + minisim tools)
+
+Plan agreed on 2026-12-28. Each minisim tool's README can carry a short
+roadmap paragraph that points here. The free minisim tools are Apache-2.0;
+the implementation and signoff tools named below are minisim's separately
+licensed product. This is a plan, not a release claim.
+
+Four lines of work, in order of priority:
+
+1. v1.0.0: simulator speed gate
+2. An AI closed loop from RTL to tapeout
+3. Gaps being filled for that flow
+4. After v1.0.0
+
+### A.1 v1.0.0: simulator speed gate
+
+v1.0.0 is the finished version of the simulator. It is tagged when all of
+the following hold on `main`:
+
+- `msim -compile` passes the speed gate on **every** design in the speed
+  table. Each design is run on `msim -compile` and on Verilator on the same
+  host, with the same stimulus and the same result checked; the gate's pass
+  condition is defined in minisim's `bench/` documentation.
+  - the current designs: PicoRV32, Ibex, OpenTitan Earl Grey, Rocket, BOOM,
+    OpenC910, NVDLA, OpenPiton, XiangShan;
+  - the designs being added, using RTLMeter setups where they exist: CVA6,
+    VeeR EH1 and EL2, Vortex, BlackParrot, Caliptra, NaxRiscv / VexRiscv,
+    Snitch / Occamy.
+- The new designs pass the gate too, not only the original ones: the tag
+  waits for them.
+- The full test suite passes.
+
+How the work is done: a pure 2-state compiled back end
+(`msim -compile -2state-only`, 2-state semantics), smaller per-signal
+storage so hot data stays in cache, and cheaper scheduling of clocked
+logic. Each change is measured with `bench/` and on the big designs before
+it lands. Numbers are published in minisim's speed table once a full
+re-measure is done; this page carries no numbers of its own.
+
+### A.2 An AI closed loop from RTL to tapeout
+
+An agent drives every tool, reads what failed, changes the design,
+constraints or scripts, and runs again until every check passes. The tools,
+not the model, decide whether a step passed: a change is kept only when a
+tool measures it as better, as `magent` already does for lint and coverage
+(minisim `docs/AGENTS.md`).
+
+The model is pluggable. HeliosLM is to be built into all the tools, so each
+tool can explain its own failures and propose fixes; other models work
+through the same interface.
+
+The loop converges in three stages. A stage starts only when the one before
+it is clean.
+
+#### Stage 1: front end (RTL is correct)
+
+| Step | Tools |
+|---|---|
+| Simulation and regression | msim, mregress, mbug |
+| Lint, clock- and reset-domain crossings | mlint |
+| Coverage closure | mcov, mplan |
+| Formal properties and equivalence | mformal, mequiv |
+| Low-power intent (UPF) | msim -upf, mlint -upf |
+| Timing constraints (SDC) | msdc |
+| Analog and mixed-signal simulation | mspice with msim co-simulation, real-number models in msim |
+
+#### Stage 2: synthesis to timing and power closure
+
+| Step | Tools |
+|---|---|
+| Logic synthesis | msynth |
+| Timing closure across corners and modes | msta |
+| Power at every corner, power optimization | mpower, mpopt |
+| FPGA synthesis | mfpga |
+| FPGA prototype simulation and regression | msim, mregress on the FPGA netlist |
+| Gate-level netlist simulation | msim |
+| Equivalence RTL to netlist | mequiv |
+| Scan, boundary scan, memory BIST | mdft, mdfti |
+| ATPG and fault coverage | matpg |
+
+#### Stage 3: physical implementation to GDS
+
+| Step | Tools |
+|---|---|
+| Floorplan, IO pad ring, placement, clock tree, routing | mpnr |
+| Parasitic extraction | mrcx |
+| Signoff timing, multi-corner multi-mode, hold, signal integrity | msta |
+| IR drop and electromigration | mpower |
+| Timing and functional ECO, then equivalence again | meco, mequiv |
+| Gate-level simulation with SDF delays | msim |
+| DRC, LVS, antenna, density fill | mpv |
+| GDS out | mpnr, mpv |
+
+The work is done in the tools themselves (an agent-facing command per tool
+through `mmcp`) and in `magent` (one agent per stage, and one that walks all
+three).
+
+### A.3 Gaps being filled for that flow
+
+- **IO pad ring** in place and route, with pad cells in the mini45 library.
+- **Real-number modelling (RNM)** in SystemVerilog: `real` ports,
+  user-defined nettypes with resolution functions, ADC and DAC models, so
+  analog blocks run at close to digital speed in a full-chip regression.
+  This is the mixed-signal path for now; full Verilog-AMS is not scheduled.
+- **Process libraries that can tape out**: the full flow is proven on open
+  PDKs that are fabricated through multi-project wafers: sky130 (in use),
+  gf180mcu and sg13g2 (being added). Predictive kits that cannot be
+  fabricated (ASAP7 and the like) are not used.
+- **Fast regression libraries**: mini45 (our own 45 nm-class test library,
+  not fabricable) stays for quick daily regression; mini28, mini16 and
+  mini07 test libraries follow later, after the three open PDKs.
+
+### A.4 After v1.0.0
+
+- **AI HDL generation**: generate RTL from a description or a
+  specification, then check and repair it with our own lint, simulation and
+  formal tools in the same closed loop.
+- **FIRRTL / CIRCT input**: read Chisel's intermediate form directly, with
+  source locations mapped back to the Scala source for debug.
+
+Decided against: a new hardware description language of our own. Chisel,
+SpinalHDL, Amaranth and others already cover that; the work is making the
+Verilog they produce simulate and implement better.

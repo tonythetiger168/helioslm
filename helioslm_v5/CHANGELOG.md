@@ -1,5 +1,13 @@
 # HeliosLM v5 Changelog
 
+## v5.301 (2026-12-28) - README appendix: AI EDA closed-loop plan
+
+- `README.md`: new appendix "AI EDA closed-loop plan (HeliosLM + minisim
+  tools)" - the v1.0.0 simulator speed gate, the three-stage agent loop
+  from RTL to GDS with the tool for each step, the gaps being filled
+  (IO pad ring, real-number modelling, open fabricable PDKs, fast
+  regression libraries) and the work after v1.0.0. Documentation only.
+
 ## v5.300 (2026-12-22) - native mixture-of-experts model; scale-up path goes MoE
 
 - `examples/native_moe.py`: `NativeMoELM` / `NativeMoEConfig`, the native
