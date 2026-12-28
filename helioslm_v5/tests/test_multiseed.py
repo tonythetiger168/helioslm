@@ -9,7 +9,7 @@ Pins:
    distinct non-negative integers, every A/B script has both flags;
 3. legacy behaviour: without --seeds the payload is the old one (no
    multi-seed keys, no "seeds" in the recorded args);
-4. reproducibility and pairing on two real scripts: a --seeds run's
+4. reproducibility and pairing on real scripts: a --seeds run's
    per-seed results equal separate --seed runs bit for bit, and the
    aggregate follows from them.
 """
@@ -31,6 +31,7 @@ AB_SCRIPTS = sorted(p.name for p in (ROOT / "examples").glob("*_ab*.py"))
 
 # tiny settings per script for the end-to-end checks
 FAST = {
+    "native_moe_ablation.py": ["--steps", "2"],
     "smebu_balance_ab.py": ["--lambdas", "0.01", "--steps", "10", "--batch", "32"],
     "csa_ab_passkey.py": ["--seq-lens", "64", "--ratios", "4", "--topks", "8",
                           "--trials", "6"],
@@ -93,8 +94,10 @@ def _run(name, extra, out):
 @pytest.mark.parametrize("name", sorted(FAST))
 def test_seeds_match_single_runs(name, tmp_path):
     multi = _run(name, ["--seeds", "0", "1"], tmp_path / "multi.json")
-    # legacy payload, seed 0 by default and seed 1 explicitly
-    single = [_run(name, [], tmp_path / "s0.json"),
+    # The native probe defaults to three fixed seeds, so select seed 0 explicitly.
+    native = name == "native_moe_ablation.py"
+    seed_zero = ["--seed", "0"] if native else []
+    single = [_run(name, seed_zero, tmp_path / "s0.json"),
               _run(name, ["--seed", "1"], tmp_path / "s1.json")]
     for p in single:
         assert "per_seed" not in p and "aggregate" not in p
@@ -104,6 +107,12 @@ def test_seeds_match_single_runs(name, tmp_path):
     assert [p["seed"] for p in multi["per_seed"]] == [0, 1]
     for got, ref in zip(multi["per_seed"], single):
         assert got["results"] == ref["results"]
+        if native:
+            runs = got["results"]["runs"]
+            assert set(runs) == {"no_bias", "heuristic", "dense"}
+            for rows in runs.values():
+                assert len(rows) == 1 and rows[0]["seed"] == got["seed"]
+                assert rows[0]["training_tokens"] == 48
         if "results_sha256" in ref:
             assert got["results_sha256"] == ref["results_sha256"]
     assert multi["aggregate"] == aggregate([p["results"] for p in single])

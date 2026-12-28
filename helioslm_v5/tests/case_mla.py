@@ -48,6 +48,26 @@ def _check_mla_mode(use_absorption):
         f"get_kv_cache_size reports {info['mla']}, actual cache holds {L * per_token}"
     assert info["mla_absorbed"] < info["mla_expanded"], \
         "latent (absorbed) cache must be smaller than the expanded cache"
+    # Independently account for logical tensor payload bytes, not allocator
+    # peak memory. Each unique tensor is counted once (K=V can alias).
+    unique = {id(t): t for t in past}.values()
+    bytes_per_value = h.element_size()
+    actual_bytes = sum(t.numel() * t.element_size() for t in unique)
+    assert actual_bytes == info["mla"] * bytes_per_value
+    gqa = L * 2 * config.attention.num_key_value_heads * config.attention.head_dim
+    mha = L * 2 * config.attention.num_attention_heads * config.attention.head_dim
+    assert info["gqa"] == gqa and info["mha"] == mha
+    gqa_reduction = 100 * (1 - actual_bytes / (gqa * bytes_per_value))
+    assert abs(info["reduction_vs_gqa_pct"] - gqa_reduction) < 1e-8
+    # Perturb only future tokens, checking causality in each actual mode.
+    changed = h.clone()
+    changed[:, 5:] += 3
+    with torch.no_grad():
+        altered, _ = mla(changed, use_cache=False)
+    torch.testing.assert_close(full_out[:, :5], altered[:, :5], rtol=1e-5, atol=1e-5)
+    print(f"MLA mode={info['mode']} logical cache={actual_bytes} bytes; "
+          f"same-dtype GQA baseline={gqa * bytes_per_value} bytes, "
+          f"reduction={gqa_reduction:.2f}% (not measured VRAM)")
     return diff, per_token
 
 
@@ -92,6 +112,31 @@ def test_mla_absorption():
     out_exp, past_exp = run(False)
     diff = (out_abs - out_exp).abs().max().item()
     assert diff < 1e-4, f"absorbed vs expanded diverge: {diff:.3e}"
+
+    # Equal weights, differentiable cache-free forward in eval mode. Eval
+    # avoids the expanded-training optimization silently covering both modes.
+    def gradient_run(mode):
+        mla.use_absorption = mode
+        mla.zero_grad(set_to_none=True)
+        x = h.clone().requires_grad_(True)
+        y, _ = mla(x, use_cache=False)
+        y.square().mean().backward()
+        return x.grad.detach().clone(), {
+            n: None if p.grad is None else p.grad.detach().clone()
+            for n, p in mla.named_parameters()}
+
+    input_a, grads_a = gradient_run(True)
+    input_e, grads_e = gradient_run(False)
+    torch.testing.assert_close(input_a, input_e, rtol=1e-4, atol=1e-4)
+    assert grads_a.keys() == grads_e.keys()
+    for name, ga in grads_a.items():
+        ge = grads_e[name]
+        if ga is None or ge is None:
+            assert ga is None and ge is None, name
+        else:
+            assert torch.isfinite(ga).all() and torch.isfinite(ge).all(), name
+            torch.testing.assert_close(ga, ge, rtol=1e-4, atol=1e-4)
+    mla.zero_grad(set_to_none=True)
 
     # MTP-rollback contract: truncating every cache tensor along dim 2 must
     # be legal and stay consistent across modes.
