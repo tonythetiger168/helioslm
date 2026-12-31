@@ -228,3 +228,62 @@ def test_hooks_file_post_prompt_stop(tmp_path):
     sent = json.loads(payloads.read_text().splitlines()[0])
     assert sent["hook_event_name"] == "PostToolUse" and sent["tool_input"]["path"] == "a.py"
     assert logged(a)
+
+
+# ----- reversible compaction (recall) ------------------------------------
+
+def test_reversible_compaction_pointer_and_recall(tmp_path):
+    from helioslm_v5.hsh.compaction import pointer_text, recall_originals
+    ad = ScriptedAdapter(fn=lambda r, i: f"answer {i} code=XK{i}7")
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "minimal", system_prompt="sys")
+    a.send("the build path is /opt/helios/out")
+    a.send("q2")
+    assert compact(a, summarizer, reversible=True) == "4 messages about arithmetic"
+    summ = a.session.last("compaction/summary")["data"]
+    assert summ["reversible"] is True
+    users = [m for m in derive_messages(a.session.events) if m["role"] == "user"]
+    assert users[0]["content"].endswith(pointer_text(summ["first"], summ["last"]))
+    # originals come back exactly, by range and by query
+    full = recall_originals(a.session.events, summ["first"], summ["last"])
+    assert "/opt/helios/out" in full and "answer 0 code=XK07" in full
+    hit = recall_originals(a.session.events, query="xk17")
+    assert "XK17" in hit and "/opt/helios" not in hit
+    assert recall_originals(a.session.events, query="nope").startswith("No compacted")
+    assert "[cut at 20 chars" in recall_originals(a.session.events, max_chars=20)
+    # visible (not shadowed) events are not returned
+    a.send("fresh question")
+    assert "fresh question" not in recall_originals(a.session.events)
+    assert logged(a)
+
+
+def test_recall_nothing_compacted():
+    from helioslm_v5.hsh.compaction import recall_originals
+    assert recall_originals([]).startswith("Nothing has been compacted")
+
+
+def test_automatic_reversible_compaction_registers_recall(tmp_path):
+    ad = ScriptedAdapter(fn=lambda r, i: "y" * 400)
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "standard",
+                     patches=[[{"replace": "compaction",
+                                "config": {"threshold_tokens": 150, "summarize": summarizer}}]])
+    for q in ("a", "b", "c"):
+        a.send(q)
+    last = ad.requests[-1]
+    summary = [m for m in last["messages"] if m["role"] == "user"
+               and m["content"].startswith("[Summary")]
+    assert summary and "recall(first=" in summary[0]["content"]
+    names = [t["name"] for t in last["header"].get("tools") or []]
+    assert "recall" in names
+    # and it can be turned off
+    ctx2 = world(tmp_path, ScriptedAdapter(fn=lambda r, i: "y" * 400))
+    b = create_agent(ctx2, "s2", CFG, "standard",
+                     patches=[[{"replace": "compaction",
+                                "config": {"threshold_tokens": 150, "summarize": summarizer,
+                                           "reversible": False}}]])
+    for q in ("a", "b", "c"):
+        b.send(q)
+    sm = [e for e in b.session.events if e["type"] == "user/message"
+          and e["data"].get("source") == "compaction"]
+    assert sm and "recall(" not in sm[-1]["data"]["content"]

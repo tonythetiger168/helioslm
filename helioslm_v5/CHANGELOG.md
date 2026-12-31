@@ -1,5 +1,20 @@
 # HeliosLM v5 Changelog
 
+## v5.303 (2026-12-31) - hsh: reversible compaction with a `recall` tool
+
+- `hsh/compaction.py`: compaction summaries can now be reversed. The
+  shadowed events were always kept in the append-only session log; with
+  `reversible` on (default for the `compaction` plugin) the summary
+  message ends with a recovery pointer naming the shadowed seq range, and
+  a new `recall` tool reads the original messages back by range and/or
+  substring query, capped at `recall_max_chars` (default 8000). Manual
+  `compact(agent, ..., reversible=False)` keeps the old behaviour unless
+  asked. `compaction/summary` events record `reversible`.
+- Tests: `test_hsh_extras` gains pointer/recall/query/cap/visible-range,
+  empty-log and automatic-mode (tool listed, off switch) cases;
+  `test_hsh_presets` tool lists include `recall`.
+- Docs: `docs/HSH_HARNESS.md` H6 section.
+
 ## v5.302 (2026-12-31) - fold SelfGen/quant-calib/MiMo/swarm/SMEBU sidecars; gate hardening
 
 Implemented 2026-12-10; carried over the upstream native-model week

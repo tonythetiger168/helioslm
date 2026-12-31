@@ -189,6 +189,12 @@ Tests: `helioslm_v5/tests/test_hsh_clinical.py`.
   compaction runs only before a turn's first request, because the summary
   is appended at the end of the log; a long tool loop inside one turn is
   compacted at the start of the next.
+- **Reversible compaction** (v5.303, plugin default `reversible: true`):
+  shadowed events stay in the append-only log, so the summary message ends
+  with a recovery pointer (`log seq first-last`) and the plugin registers a
+  `recall` tool that returns the exact original messages by seq range
+  and/or substring query (capped by `recall_max_chars`, default 8000).
+  Set `reversible: false` for the old lossy behaviour.
 - **Subagents** (`subagent` tool): a child agent on `<parent>/subN` with
   its own preset; the parent's scoped tools are not inherited; depth is
   limited by `max_depth` (default 1).
