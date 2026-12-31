@@ -438,44 +438,6 @@ def evaluate(model, val, seq, max_windows, bytes_per_token, device, dtype):
             "val_bits_per_byte": round(loss / math.log(2) / bytes_per_token, 5)}
 
 
-_ADAMW_ONLY = ("embed", "lm_head", "router")
-
-
-def _adamw_only(name):
-    """Matrices kept in AdamW under ``optim='asm'`` (upstream ASM keeps
-    embeddings and heads in AdamW; MoE routers are added here)."""
-    return any(k in name for k in _ADAMW_ONLY)
-
-
-class _AdamWPlusASM:
-    """AdamW (LR plan set by the loop through ``param_groups``) plus ASM
-    (own angle schedule), stepped together, saved as one state dict."""
-
-    def __init__(self, adamw, asm):
-        self.adamw, self.asm = adamw, asm
-
-    @property
-    def param_groups(self):
-        return self.adamw.param_groups
-
-    def zero_grad(self, set_to_none=True):
-        self.adamw.zero_grad(set_to_none=set_to_none)
-        self.asm.zero_grad(set_to_none=set_to_none)
-
-    def step(self):
-        self.adamw.step()
-        self.asm.step()
-
-    def state_dict(self):
-        return {"adamw": self.adamw.state_dict(), "asm": self.asm.state_dict()}
-
-    def load_state_dict(self, state):
-        if set(state) != {"adamw", "asm"}:
-            raise ValueError("checkpoint optimizer state is not an AdamW+ASM state")
-        self.adamw.load_state_dict(state["adamw"])
-        self.asm.load_state_dict(state["asm"])
-
-
 def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
              lr=6e-4, warmup=100, min_lr_ratio=0.1, weight_decay=0.1,
              schedule="cosine", decay_frac=0.2, decay_shape="sqrt",
@@ -483,8 +445,7 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
              clip=1.0, eval_every=100, eval_windows=50, ckpt_every=100,
              seed=0, device="cpu", dtype=torch.float32, bytes_per_token=1.0,
              peak_flops=None, compile_model=False, init_from=None,
-             kd_alpha=0.5, ce_chunk=0, model_factory=None, optim="adamw",
-             asm_cfg=None, log=print):
+             kd_alpha=0.5, ce_chunk=0, model_factory=None, log=print):
     """Train (or resume) to ``steps`` optimizer steps. Returns the summary.
 
     Resume: if ``<out_dir>/ckpt.pt`` exists, model and optimizer state and
@@ -517,13 +478,6 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     return a tuple whose first item is the logits; ``ce_chunk`` needs
     the HeliosLMv5 interface and is refused with a factory.
 
-    ``optim="asm"`` (v5.303, ablation only): hidden weight matrices go to
-    Angle-Scheduled Muon (``asm_optim.ASM``, its own angle schedule laid
-    out on ``schedule_total`` via ``asm_optim.recipe_for(**asm_cfg)``);
-    embeddings, output head, MoE routers and 1-D parameters stay in
-    AdamW on the usual LR plan. The checkpoint's ``opt`` then holds both
-    states and resumes exactly like the AdamW run.
-
     A non-finite accumulated loss or gradient norm stops the run before
     ``opt.step`` and the router-bias update, so the weights and any
     checkpoint stay as they were. The summary's ``stopped`` is
@@ -532,8 +486,6 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
     that record is appended to ``log.jsonl``. A finite run returns
     ``stopped`` None.
     """
-    if optim not in ("adamw", "asm"):
-        raise ValueError(f"optim must be 'adamw' or 'asm', got {optim!r}")
     if not 0.0 <= kd_alpha <= 1.0:
         raise ValueError(f"kd_alpha must be in [0, 1], got {kd_alpha}")
     if isinstance(ce_chunk, bool) or not isinstance(ce_chunk, int) or ce_chunk < 0:
@@ -553,21 +505,13 @@ def pretrain(cfg, train, val, out_dir, *, steps, batch, seq, grad_accum=1,
         raise ValueError("ce_chunk needs the HeliosLMv5 model, not model_factory")
     model = (HeliosLMv5(cfg) if model_factory is None
              else model_factory(cfg)).to(device)
-    named = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
-    matrices = ([p for n, p in named if p.dim() >= 2 and not _adamw_only(n)]
-                if optim == "asm" else [])
-    in_asm = {id(p) for p in matrices}
-    decay = [p for n, p in named if p.dim() >= 2 and id(p) not in in_asm]
-    no_decay = [p for n, p in named if p.dim() < 2]
+    decay = [p for n, p in model.named_parameters()
+             if p.requires_grad and p.dim() >= 2]
+    no_decay = [p for n, p in model.named_parameters()
+                if p.requires_grad and p.dim() < 2]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": weight_decay},
                              {"params": no_decay, "weight_decay": 0.0}],
                             lr=lr, betas=(0.9, 0.95))
-    if optim == "asm":
-        from .asm_optim import ASM, recipe_for
-        if not matrices:
-            raise ValueError("optim='asm' found no hidden weight matrices")
-        opt = _AdamWPlusASM(opt, ASM(matrices, recipe_for(plan, warmup,
-                                                          **(asm_cfg or {}))))
     step = 0
     ckpt = out / "ckpt.pt"
     if ckpt.exists():
