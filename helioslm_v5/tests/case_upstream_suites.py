@@ -1304,6 +1304,32 @@ def test_kv_cache_analytic_suite():
 # the coverage suite was not reproduced on this machine). Count check:
 # EXEMPT_SIDECARS actually held 63 entries after the v5.292 round (its
 # banner says 62 — one entry drifted); it is now 61 files.
+# 2026-12-27 daily-maintenance round (work originally implemented
+# 2026-12-10, carried over the upstream v5.294-v5.300 native-model
+# week): test_selfgen_meta (T41 RSI routes 2/6 SelfGen + MetaPrefetcher
+# oracles), test_quant_calib (v5.42 Phase 2.3 calibration x
+# quantization cross oracles) and test_mimo_hybrid (T96 roadmap
+# B2-1/B2-2 MiMo-style sliding/global interleave + learnable attention
+# sink) moved from EXEMPT to FOLDED — all plain zero-fixture functions,
+# ~51 s combined cold on CPU (selfgen_meta ~32 s, quant_calib ~11 s,
+# mimo_hybrid ~8 s, each including one cold torch import the gate
+# already pays) — the backlog is now 59 files. test_toy_bpe and
+# test_kda_subchunk were triaged and stay EXEMPT: both import pytest
+# with no in-file shim (no pytest-optional fallback), so they cannot
+# run under the daily gate's pytest-less interpreter. test_multiseed /
+# test_midtrain stay EXEMPT: both spawn subprocess runs of repo scripts
+# (and test_multiseed also imports pytest).
+# 2026-12-27 limitations round (originally implemented 2026-12-10; the
+# wrappers were lost when the tree was refreshed for the native-model
+# week, re-applied today against identical sidecar contents):
+# test_swarm_parallel (T80/B1-6 true parallel swarm delegation) and
+# test_smebu_sandwich (T111/U7 SMEBU expert-bias + depth-scaled
+# sandwich norm) moved from EXEMPT to FOLDED — plain zero-fixture
+# functions, ~8.5 s combined cold on CPU (swarm_parallel ~4.1 s — its
+# speedup pin asserts two 0.6 s sleepers finish in <0.95 s, a 58%
+# margin but still a wall-clock assert — and smebu_sandwich ~4.4 s) —
+# the backlog is now 57 files. test_std_bench stays EXEMPT: it spins up
+# a ThreadingHTTPServer (same port-binding class as test_hsh_web).
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1326,6 +1352,11 @@ FOLDED_SIDECARS = {
     'test_native_pretrain': 'test_native_pretrain_suite',
     'test_native_moe': 'test_native_moe_suite',
     'test_atlas_camera_oracle': 'test_atlas_camera_oracle_suite',
+    "test_selfgen_meta": "test_selfgen_meta_suite",
+    "test_quant_calib": "test_quant_calib_suite",
+    "test_mimo_hybrid": "test_mimo_hybrid_suite",
+    "test_swarm_parallel": "test_swarm_parallel_suite",
+    "test_smebu_sandwich": "test_smebu_sandwich_suite",
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -1609,7 +1640,7 @@ EXEMPT_SIDECARS = {
     'test_llamacpp_tokenizer', 'test_lm_harness',
     'test_longctx_harness',
     'test_midtrain',
-    'test_mimo_hybrid', 'test_mla_expanded_training',
+    'test_mla_expanded_training',
     'test_mtp_rollout',
     'test_multiseed', 'test_nvfp4_qat_e2e',
     # Binds 127.0.0.1 (ephemeral port); same exemption as test_hsh_web.
@@ -1617,10 +1648,10 @@ EXEMPT_SIDECARS = {
     # v5.253: one case binds 127.0.0.1 (a llama-server stand-in); same
     # exemption as test_openai_stream_smoke. pytest still runs it in CI.
     'test_distill_local_3070',
-    'test_prune_kd_gemma4', 'test_quant_calib', 'test_qwen_next',
+    'test_prune_kd_gemma4', 'test_qwen_next',
     'test_repo_longctx',
-    'test_rtllm_bench', 'test_selfgen_meta',
-    'test_smebu_sandwich', 'test_std_bench', 'test_swarm_parallel',
+    'test_rtllm_bench',
+    'test_std_bench',
     'test_term_bench',
     'test_toy_bpe',
     'test_tw_bench', 'test_uvm_bench',
@@ -2249,6 +2280,7 @@ def test_package_tiers_suite():
                  "test_unified_memory_tiers",
                  "test_unified_memory_laptops_on_tiers"):
         getattr(m, name)()
+    skipped = 0
     for name in sorted(expected - {"test_tiers_follow_the_readme_table",
                                    "test_unified_memory_tiers",
                                    "test_unified_memory_laptops_on_tiers",
@@ -2257,6 +2289,7 @@ def test_package_tiers_suite():
                 importlib.util.find_spec("tokenizers") is None:
             print("SKIP test_package_with_tokenizer_writes_modelfile: "
                   "'tokenizers' not installed (importorskip semantics)")
+            skipped = 1
             continue
         with tempfile.TemporaryDirectory() as t:
             getattr(m, name)(Path(t))
@@ -2266,10 +2299,12 @@ def test_package_tiers_suite():
             m.test_fit_flag(Path(t), mp)
     finally:
         mp.undo()
+    # 2026-12-31 (v5.302): report the REAL run count — the previous fixed
+    # "16/17 self-skips" string became a lie once tokenizers was installed.
     _pass("test_package_tiers_suite",
-          "tier packaging: 16/17 sidecar tests under the daily gate "
-          "(tokenizer-embedding test self-skips without the optional "
-          "'tokenizers' package, as importorskip does on CI)")
+          f"tier packaging: {17 - skipped}/17 sidecar tests under the "
+          "daily gate (tokenizer-embedding test self-skips without the "
+          "optional 'tokenizers' package, as importorskip does on CI)")
 
 
 def test_prereg_suite():
@@ -2738,11 +2773,15 @@ def test_decontam_suite():
         getattr(m, name)()
     if importlib.util.find_spec("tokenizers") is not None:
         m.test_prepare_data_decontaminates()
+        ran = 6
     else:
         print("SKIP test_prepare_data_decontaminates: 'tokenizers' not "
               "installed (importorskip semantics)")
+        ran = 5
+    # 2026-12-31 (v5.302): report the REAL run count — the previous fixed
+    # "5/6 self-skips" string became a lie once tokenizers was installed.
     _pass("test_decontam_suite",
-          "decontamination: 5/6 sidecar tests under the daily gate "
+          f"decontamination: {ran}/6 sidecar tests under the daily gate "
           "(pilot_prepare_data test self-skips without the optional "
           "'tokenizers' package, as importorskip does on CI)")
 
@@ -4393,6 +4432,243 @@ def test_zh_tokenizer_coverage_suite():
     _pass("test_zh_tokenizer_coverage_suite",
           "T114 zh-TW tokenizer coverage: all 3 sidecar tests under "
           "the daily gate")
+
+
+def test_selfgen_meta_suite():
+    """T41 RSI routes 2/6 SelfGen + MetaPrefetcher oracles (v5.42)
+    under the daily gate: all three sidecar tests as-is. Plain
+    zero-fixture functions; measured cold cost ~32 s on this machine
+    including one cold torch import the gate already pays (the
+    MetaPrefetcher convergence loop itself is the bulk of the rest).
+    No network, no GPU — the generator is an in-process fake."""
+    from helioslm_v5.tests import test_selfgen_meta as m
+    expected = {"test_selfgen_well_formed",
+                "test_selfgen_independent_verify",
+                "test_meta_prefetcher_converges"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_selfgen_meta_suite",
+          "T41 SelfGen/MetaPrefetcher: all 3 sidecar tests under the "
+          "daily gate")
+
+
+def test_quant_calib_suite():
+    """v5.42 Phase 2.3 calibration x quantization cross oracles under
+    the daily gate: all four sidecar tests as-is. Plain zero-fixture
+    functions on tiny CPU models; measured cold cost ~11 s including
+    the cold torch import. The bf16-vs-NVFP4 comparison pins that the
+    caller's model is left untouched (mechanics only, untrained)."""
+    from helioslm_v5.tests import test_quant_calib as m
+    expected = {"test_ece_perfectly_calibrated_stub",
+                "test_ece_overconfident_stub_positive",
+                "test_ece_loud_errors",
+                "test_nvfp4_drift_runs_and_caller_untouched"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_quant_calib_suite",
+          "v5.42 quant-calib cross oracles: all 4 sidecar tests under "
+          "the daily gate")
+
+
+def test_mimo_hybrid_suite():
+    """T96 roadmap B2-1/B2-2 MiMo-style sliding/global interleave +
+    learnable attention sink (v5.62) under the daily gate: all six
+    sidecar tests as-is. Plain zero-fixture functions on lite CPU
+    configs; measured cold cost ~8 s including the cold torch import.
+    The recall-artifact case only READS the committed benchmark JSON
+    and recomputes layouts from the experiment's own configs."""
+    from helioslm_v5.tests import test_mimo_hybrid as m
+    expected = {"test_defaults_and_validation",
+                "test_interleave_rule_and_window_effect",
+                "test_sink_math",
+                "test_sink_paths_agree",
+                "test_mimo_preset",
+                "test_recall_artifact"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_mimo_hybrid_suite",
+          "T96 MiMo hybrid attention: all 6 sidecar tests under the "
+          "daily gate")
+
+
+def test_pytest_shim():
+    """v5.301: the shared shim (tests/_pytest_shim.py) that lets the
+    pytest-style native sidecars run under the pytest-less daily gate.
+    Pins raises (re.search match semantics), parametrize recording,
+    fixture identity, loud importorskip and MonkeyPatch undo."""
+    from helioslm_v5.tests._pytest_shim import pytest
+    with pytest.raises(ValueError, match="bad"):
+        raise ValueError("bad config")
+    try:
+        with pytest.raises(ValueError, match="nomatch"):
+            raise ValueError("bad config")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("match was not enforced")
+    try:
+        with pytest.raises(ValueError):
+            pass
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("missing exception not detected")
+
+    @pytest.fixture(autouse=True)
+    def _fx():
+        yield
+    assert callable(_fx)
+
+    @pytest.mark.parametrize("x", [1, 2])
+    def _case(x):
+        return x
+    assert _case.pytestmark[0].name == "parametrize"
+    assert _case(3) == 3  # callable directly, as the fold wrappers do
+
+    class _T:
+        a = 1
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_T, "a", 2)
+        assert _T.a == 2
+    assert _T.a == 1
+    d = {"k": 1}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(d, "k", 9)
+        assert d["k"] == 9
+    assert d["k"] == 1
+
+    assert pytest.importorskip("json") is not None
+    try:
+        pytest.importorskip("no_such_module_xyz_v5301")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("importorskip skipped silently")
+    _pass("test_pytest_shim",
+          "raises match + parametrize record + fixture identity + loud "
+          "importorskip + MonkeyPatch undo")
+
+
+def test_swe_sandbox_infra_loud():
+    """v5.301 regression pin (implemented 2026-12-10, semantics corrected
+    2026-12-27): sandbox rc 126/127 (not executable / command not found)
+    is an INFRASTRUCTURE failure — it must raise loudly and must NOT be
+    memoized as a test outcome (observed 2026-12-10: one flaky subprocess
+    run became a deterministic-looking red for swe/19-env-bool inside the
+    daily gate while the same suite passed standalone, because the
+    phantom False was cached in ar._OUTCOMES for the rest of the
+    process). rc 124 (timeout) gets exactly one retry; a PERSISTENT 124
+    is a real hang, which is a legitimate task failure (a solution that
+    hangs is not resolved — swe/12-binary-search's untouched repo loops
+    forever by design), not an infra error, and may be memoized as
+    False."""
+    import random
+    from helioslm_v5.eval import swe_bench as sb
+    from helioslm_v5.eval import term_bench as tb
+    from helioslm_v5.src.training import swe_agent_rl as ar
+    t = sb.TASKS[0]
+    env = ar.SweMacroEnv(t, random.Random(0))
+    env.step(ar.APPLY[env.fix_slot])
+    key = (t["id"], (0,), "test")
+    orig = tb.run_command
+    saved = dict(ar._OUTCOMES)
+    try:
+        for bad_rc in (126, 127):
+            ar._OUTCOMES.clear()
+            tb.run_command = (
+                lambda *a, _rc=bad_rc, **k: (_rc, "simulated infra failure"))
+            try:
+                env._outcome("test")
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError(f"rc={bad_rc} was not loud")
+            assert key not in ar._OUTCOMES, f"rc={bad_rc} was memoized"
+        # persistent 124: a real hang is a legitimate failure outcome and
+        # IS memoized (the v5.294 loud-raise made every daily gate red on
+        # swe/12-binary-search, whose untouched repo loops forever by
+        # design — corrected 2026-12-27)
+        ar._OUTCOMES.clear()
+        tb.run_command = lambda *a, **k: (124, "[timed out after 10s]")
+        assert env._outcome("test") is False
+        assert ar._OUTCOMES[key] is False
+        # the verify path (swe_bench._verify): 127 is loud the same way,
+        # while a persistent 124 returns a plain failure, not an exception
+        with tempfile.TemporaryDirectory() as root:
+            tb.run_command = lambda *a, **k: (127, "python3: command not found")
+            try:
+                sb._verify(t, root)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("_verify swallowed an infra failure")
+            tb.run_command = lambda *a, **k: (124, "[timed out after 10s]")
+            ok, msg = sb._verify(t, root)
+            assert not ok and "timed out" in msg, (ok, msg)
+        # a single timeout followed by a clean run recovers and IS
+        # memoized (the bounded one-shot retry path)
+        ar._OUTCOMES.clear()
+        seen = {"retried": False}
+        def flaky(cmd, *a, **k):
+            if "python3" in cmd and not seen["retried"]:
+                seen["retried"] = True
+                return 124, "[timed out after 10s]"
+            return 0, "ok"
+        tb.run_command = flaky
+        assert env._outcome("test") is True
+        assert ar._OUTCOMES[key] is True
+        assert seen["retried"]
+    finally:
+        tb.run_command = orig
+        ar._OUTCOMES.clear()
+        ar._OUTCOMES.update(saved)
+    _pass("test_swe_sandbox_infra_loud",
+          "swe sandbox: rc 126/127 raise loudly and are never memoized; "
+          "persistent rc 124 is a real hang = legitimate False (one "
+          "flake-absorbing retry first); single-flake recovery verified")
+
+
+def test_swarm_parallel_suite():
+    """T80 (B1-6) true parallel swarm delegation under the daily gate:
+    all four sidecar tests as-is. Measured cold cost ~4.1 s — no
+    fixture, no network, no GPU. Honest note: the speedup pin asserts
+    two 0.6 s sleepers finish in <0.95 s via delegate_all (serial would
+    be >=1.2 s) — a 58% margin, but it is still a wall-clock pin and
+    could flake under extreme host load."""
+    from helioslm_v5.tests import test_swarm_parallel as m
+    expected = {"test_effect_log_deterministic",
+                "test_join_semantics",
+                "test_parallel_speedup_and_isolation",
+                "test_sync_delegate_compat"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_swarm_parallel_suite",
+          "T80 swarm parallel: all 4 sidecar tests under the daily "
+          "gate")
+
+
+def test_smebu_sandwich_suite():
+    """T111 (roadmap U7, Arcee Trinity) SMEBU expert-bias updates and
+    depth-scaled sandwich norm under the daily gate: all six sidecar
+    tests as-is. Measured cold cost ~4.4 s — no fixture, no network,
+    no GPU."""
+    from helioslm_v5.tests import test_smebu_sandwich as m
+    expected = {"test_ab_artifact",
+                "test_defaults_unchanged",
+                "test_sandwich_decode_and_grad",
+                "test_sandwich_gain_and_layer_oracle",
+                "test_smebu_oracle",
+                "test_validation"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_smebu_sandwich_suite",
+          "T111 SMEBU/sandwich: all 6 sidecar tests under the daily "
+          "gate")
 
 
 def test_sidecar_coverage_guard():

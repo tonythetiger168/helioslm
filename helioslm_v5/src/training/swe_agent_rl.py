@@ -113,8 +113,36 @@ class SweMacroEnv:
                 for pid in key[1]:
                     tb.run_command(sb.patch_command(self.patches[pid]), root)
                 if kind == "test":
-                    ok = all(tb.run_command(f"python3 {v}", root)[0] == 0
-                             for v in self.raw["visible"])
+                    rcs = []
+                    for v in self.raw["visible"]:
+                        rc, out = tb.run_command(f"python3 {v}", root)
+                        if rc == 124:
+                            # One-shot retry, same as swe_bench._verify:
+                            # a 10 s timeout on these trivial deterministic
+                            # test scripts under gate CPU load is
+                            # infrastructure noise and almost always
+                            # recovers on the second attempt.
+                            rc, out = tb.run_command(f"python3 {v}", root)
+                        rcs.append((rc, out))
+                    # 2026-12-10 (v5.294) / corrected 2026-12-27 (v5.301):
+                    # rc 126/127 (not executable / command not found —
+                    # e.g. python3 missing from the sandbox PATH) is a
+                    # sandbox INFRASTRUCTURE failure, not a test outcome;
+                    # raise loudly and never memoize it (observed
+                    # 2026-12-10: swe/19-env-bool red in the daily gate,
+                    # green standalone, from a memoized phantom False).
+                    # rc 124 after the retry is a real hang: a solution
+                    # that hangs is NOT resolved, so it correctly falls
+                    # through to ok=False below and may be memoized
+                    # (swe/12-binary-search's untouched repo loops forever
+                    # by design).
+                    for rc, out in rcs:
+                        if rc in (126, 127):
+                            raise RuntimeError(
+                                f"swe sandbox infra failure rc={rc} for "
+                                f"{self.raw['id']} visible run: "
+                                f"{out.strip()[:200]}")
+                    ok = all(rc == 0 for rc, _ in rcs)
                 else:
                     ok = sb._verify(self.raw, root)[0]
             _OUTCOMES[key] = ok

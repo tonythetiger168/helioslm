@@ -4,7 +4,11 @@ import importlib
 import json
 
 import numpy as np
-import pytest
+try:
+    import pytest
+except ImportError:
+    # v5.301: also executed directly by the daily gate (no pytest installed).
+    from helioslm_v5.tests._pytest_shim import pytest
 import torch
 
 from examples.native_pretrain import NativeTrainLM, bench, parser, train

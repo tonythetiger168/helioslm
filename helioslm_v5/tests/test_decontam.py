@@ -149,14 +149,25 @@ def test_prepare_data_decontaminates():
                                                 "openings and endgame theory "
                                                 "for club players"}) + "\n")
         out = d / "out"
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "examples" / "pilot_prepare_data.py"),
-             "--text", str(src), "--vocab", "600", "--zh-seed", "none",
-             "--val-fraction", "0.0", "--decontaminate", str(ev),
-             "--eval-field", "question", "--decontam-report", str(d / "rep.json"),
-             "--out", str(out)],
-            capture_output=True, text=True, timeout=300,
-            env={"RAYON_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"})
+        cmd = [sys.executable, str(ROOT / "examples" / "pilot_prepare_data.py"),
+               "--text", str(src), "--vocab", "600", "--zh-seed", "none",
+               "--val-fraction", "0.0", "--decontaminate", str(ev),
+               "--eval-field", "question", "--decontam-report", str(d / "rep.json"),
+               "--out", str(out)]
+        env = {"RAYON_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"}
+        # 2026-12-31 (v5.302): same WinError 10106 mitigation as
+        # test_pretrain_pilot.test_prepare_data_script — pass the Windows
+        # system variables through (PATH stays isolated) and retry exactly
+        # once on the intermittent Winsock provider-init flake.
+        import os
+        for var in ("SystemRoot", "SystemDrive", "WINDIR"):
+            if var in os.environ:
+                env[var] = os.environ[var]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                           env=env)
+        if r.returncode != 0 and "WinError 10106" in r.stderr:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+                               env=env)
         assert r.returncode == 0, r.stderr[-2000:]
         meta = json.loads((out / "meta.json").read_text())
         dc = meta["decontamination"]

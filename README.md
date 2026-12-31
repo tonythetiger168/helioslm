@@ -584,11 +584,11 @@ As of 2026-10-31:
 
 The last five releases; every earlier release is in [CHANGELOG.md](https://github.com/tonythetiger168/helioslm/blob/main/helioslm_v5/CHANGELOG.md), and the official releases and the V1–V4 prototypes are in [docs/RELEASES.md](docs/RELEASES.md).
 
-- **v5.292** — five more sidecar suites folded into the daily gate (T37 continuous Noul, T38 TrustGate, v5.42 TrustGate v2, T52 GitHub/PG plugins, T84 probe_api mock endpoint; 155 folded / 63 exempt, TESTS 269)
-- **v5.291** — offline paired evaluation comparison audit (#343): fail-closed provenance/generation/paired-coverage validation before any comparison is reported; 18 dependency-free cases
-- **v5.290** — one-click "Publish release" workflow (#337): verifies SHA256SUMS against the ML-DSA-65 signature, checks every hash, then `gh release create`
-- **v5.289** — harness SFT: generated Python bug-fix trajectories (swe_gen) (#336), same generate-verify-isolate discipline as term_bench_gen
-- **v5.288** — term_bench: binary command output no longer crashes a run (#335)
+- **v5.302** — five more sidecar folds (SelfGen/meta-prefetch, quant-calib cross oracles, MiMo-hybrid, swarm-parallel, SMEBU/sandwich; 170 folded / 57 exempt) + daily-gate hardening for the pytest-less interpreter, Windows subprocess env, sub-tick clock budgets and swe sandbox timeout semantics
+- **v5.301** — README appendix: AI EDA closed-loop plan (RTL → GDS with minisim tools)
+- **v5.300** — native mixture-of-experts model (M0 ablation size, sigmoid routing, grouped/batched/blocked dispatch); scale-up path goes MoE
+- **v5.299** — lm-eval adapter loads native model runs
+- **v5.298** — README: native model scale-up path
 
 ## License
 

@@ -1,5 +1,32 @@
-# HeliosLM v5.292 - DeepSeek/K3-Style Architecture
+# HeliosLM v5.302 - DeepSeek/K3-Style Architecture
 
+v5.302 (2026-12-31; implemented 2026-12-10, carried over the upstream
+native-model week v5.294-v5.300 and the v5.301 README-appendix round):
+five more sidecars folded into the mandated daily gate
+(test_selfgen_meta/T41 RSI routes 2/6, test_quant_calib/v5.42 Phase 2.3
+calibration × quant cross oracles, test_mimo_hybrid/T96 MiMo-style
+sliding/global interleave + learnable attention sink,
+test_swarm_parallel/T80 true parallel swarm delegation,
+test_smebu_sandwich/T111 SMEBU expert-bias + depth-scaled sandwich
+norm; 170 folded / 57 exempt, ~60 s cold combined on CPU). test_toy_bpe
+and test_kda_subchunk stay EXEMPT (import pytest with no in-file shim);
+test_multiseed and test_midtrain stay EXEMPT (subprocess runs of repo
+scripts). Gate hardening: the five pytest-style native sidecars share
+tests/_pytest_shim.py (loud importorskip, MonkeyPatch with undo);
+test_director_plan carries the in-file shim (upstream's #341 fold
+imported bare pytest, which the pytest-less daily gate cannot import);
+SweMacroEnv._outcome / swe_bench._verify retry a sandbox timeout
+(rc 124) once, raise loudly on genuine infra codes (126/127), and
+treat a persistent 124 as a real hang = legitimate task failure
+(swe/12-binary-search's untouched repo loops forever by design);
+examples/native_pretrain.py --max-hours honors sub-tick budgets on
+coarse monotonic clocks (measured: consecutive time.monotonic() calls
+can return the same value on Windows); test_pretrain_pilot /
+test_decontam subprocess envs pass SystemRoot/WINDIR through and retry
+once on the intermittent WinError 10106 Winsock provider-init flake;
+the decontam/package-tiers suite messages report the real run count
+now that tokenizers (0.23.3) is installed. The native-model week and
+the v5.301 README appendix have their own CHANGELOG entries.
 v5.292 (2026-12-09): five more sidecars folded into the mandated daily
 gate (test_noul_continuous/T37, test_trust_gate/T38,
 test_trust_gate_v2/v5.42, test_v110_github_pg/T52, test_probe_api/T84;
