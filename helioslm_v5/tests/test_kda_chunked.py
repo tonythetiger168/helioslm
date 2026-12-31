@@ -18,7 +18,13 @@ import copy
 import sys
 from pathlib import Path
 
-import pytest
+try:
+    import pytest
+except ImportError:
+    # 2026-12-31 (limitations round): importable under the daily gate's
+    # pytest-less interpreter so test_kda_subchunk can reuse _inputs/_loop;
+    # this file itself stays EXEMPT from the daily TESTS list for now.
+    from helioslm_v5.tests._pytest_shim import pytest
 import torch
 import torch.nn.functional as F
 

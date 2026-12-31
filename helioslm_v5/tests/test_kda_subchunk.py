@@ -19,7 +19,13 @@ Run from repo root: python3 -m pytest helioslm_v5/tests/test_kda_subchunk.py
 import sys
 from pathlib import Path
 
-import pytest
+try:
+    import pytest
+except ImportError:
+    # 2026-12-31 (limitations round): also executed directly by the daily
+    # gate (no pytest installed); the shared shim covers the parametrize
+    # marks (recorded, expanded by the gate wrapper with explicit args).
+    from helioslm_v5.tests._pytest_shim import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[2]

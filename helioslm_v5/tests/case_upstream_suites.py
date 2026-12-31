@@ -1330,6 +1330,22 @@ def test_kv_cache_analytic_suite():
 # margin but still a wall-clock assert — and smebu_sandwich ~4.4 s) —
 # the backlog is now 57 files. test_std_bench stays EXEMPT: it spins up
 # a ThreadingHTTPServer (same port-binding class as test_hsh_web).
+# 2026-12-31 limitations round (the pytest-shaped backlog's first folds
+# via the shared tests/_pytest_shim.py): test_toy_bpe (Issue #5 toy BPE
+# training path) and test_kda_subchunk (T136 sub-chunked KDA delta rule)
+# moved from EXEMPT to FOLDED. Both files — plus test_kda_chunked, whose
+# _inputs/_loop helpers test_kda_subchunk imports — now fall back to the
+# shared shim when pytest is absent, and the shim grew a scalar approx()
+# subset (pytest's exact rule |a-e| <= max(rel*|e|, abs)) for
+# test_toy_bpe's real-word-rate pin; the wrapper expands the 40
+# parametrize combinations of test_subchunk_equals_loop_fp64 with
+# explicit arguments. Cold cost on this machine: toy_bpe ~13 s (its
+# examples/train_toy_bpe import pulls torch, which the gate process
+# already holds, plus one 1024-vocab BPE training run) and kda_subchunk
+# ~2 s — the backlog is now 55 files. test_kda_chunked itself stays
+# EXEMPT: importable under the gate now, but its own fold (several
+# parametrized model-level comparisons) is a separate round's
+# measurement.
 # OpenAI-compatible stream smoke (serving/openai_stream_smoke.py):
 # test_openai_stream_smoke is exempt for the same reason as test_hsh_web.
 # It binds 127.0.0.1 through ThreadingHTTPServer on an ephemeral port and
@@ -1357,6 +1373,8 @@ FOLDED_SIDECARS = {
     "test_mimo_hybrid": "test_mimo_hybrid_suite",
     "test_swarm_parallel": "test_swarm_parallel_suite",
     "test_smebu_sandwich": "test_smebu_sandwich_suite",
+    "test_toy_bpe": "test_toy_bpe_suite",
+    "test_kda_subchunk": "test_kda_subchunk_suite",
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -1635,7 +1653,7 @@ EXEMPT_SIDECARS = {
     'test_hsh_mcp',
     'test_hsh_skills',
     'test_hsh_web',
-    'test_k3_llamacpp_parts', 'test_kda_chunked', 'test_kda_subchunk',
+    'test_k3_llamacpp_parts', 'test_kda_chunked',
     'test_llamacpp_export', 'test_llamacpp_kimi_k3',
     'test_llamacpp_tokenizer', 'test_lm_harness',
     'test_longctx_harness',
@@ -1653,7 +1671,6 @@ EXEMPT_SIDECARS = {
     'test_rtllm_bench',
     'test_std_bench',
     'test_term_bench',
-    'test_toy_bpe',
     'test_tw_bench', 'test_uvm_bench',
     'test_v13_mid_model', 'test_v14_qwen',
     'test_v533_mid', 'test_v5_cases',
@@ -4498,7 +4515,9 @@ def test_pytest_shim():
     """v5.301: the shared shim (tests/_pytest_shim.py) that lets the
     pytest-style native sidecars run under the pytest-less daily gate.
     Pins raises (re.search match semantics), parametrize recording,
-    fixture identity, loud importorskip and MonkeyPatch undo."""
+    fixture identity, loud importorskip, MonkeyPatch undo and the scalar
+    approx subset (2026-12-31: pytest's exact rule, rel/abs overrides,
+    non-scalar refusal)."""
     from helioslm_v5.tests._pytest_shim import pytest
     with pytest.raises(ValueError, match="bad"):
         raise ValueError("bad config")
@@ -4547,9 +4566,24 @@ def test_pytest_shim():
         pass
     else:
         raise AssertionError("importorskip skipped silently")
+
+    # scalar approx: pytest's rule |a-e| <= max(rel*|e|, abs), defaults
+    # rel=1e-6 / abs=1e-12; overrides honored; non-scalars refused loudly
+    assert pytest.approx(1 / 3) == 0.33333334
+    assert not (pytest.approx(1 / 3) == 0.34)
+    assert pytest.approx(1.0, abs=0.5) == 1.4
+    assert not (pytest.approx(1.0, abs=0.5) == 1.6)
+    assert pytest.approx(2.0, rel=0.1) == 2.1
+    assert not (pytest.approx(2.0, rel=0.1) == 2.3)
+    try:
+        pytest.approx([1.0])
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("approx accepted a non-scalar")
     _pass("test_pytest_shim",
           "raises match + parametrize record + fixture identity + loud "
-          "importorskip + MonkeyPatch undo")
+          "importorskip + MonkeyPatch undo + scalar approx")
 
 
 def test_swe_sandbox_infra_loud():
@@ -4669,6 +4703,61 @@ def test_smebu_sandwich_suite():
     _pass("test_smebu_sandwich_suite",
           "T111 SMEBU/sandwich: all 6 sidecar tests under the daily "
           "gate")
+
+
+def test_toy_bpe_suite():
+    """Issue #5 toy BPE tokenizer training path under the daily gate:
+    all five sidecar tests as-is. The file falls back to the shared
+    tests/_pytest_shim.py when pytest is absent (the shim's scalar
+    approx covers the real-word-rate pin). Measured cold cost ~13 s —
+    the examples/train_toy_bpe import pulls torch (already resident in
+    the gate process) and one 1024-vocab BPE is trained; no fixture,
+    no network, no GPU."""
+    from helioslm_v5.tests import test_toy_bpe as m
+    expected = {"test_bpe_roundtrip_unicode_and_words",
+                "test_split_is_deterministic_and_disjoint",
+                "test_char_tokenizer_and_max_ord_split",
+                "test_real_word_rate",
+                "test_committed_comparison"}
+    _drift_guard(m, expected)
+    for name in sorted(expected):
+        getattr(m, name)()
+    _pass("test_toy_bpe_suite",
+          "Issue #5 toy BPE: all 5 sidecar tests under the daily gate "
+          "(shared pytest shim, scalar approx)")
+
+
+def test_kda_subchunk_suite():
+    """T136 (v5.140) sub-chunked KDA delta rule under the daily gate:
+    all four sidecar tests as-is; the shim's parametrize marks only
+    record, so the 40 combinations of test_subchunk_equals_loop_fp64
+    (sub x chunk x keep/seg/carry flags) are expanded here with explicit
+    arguments — exactly the set the decorators enumerate. The _inputs /
+    _loop helpers come from test_kda_chunked (shim-importable since
+    2026-12-31; that file itself stays EXEMPT this round). Measured
+    cold cost ~2 s; no fixture, no network, no GPU."""
+    from helioslm_v5.tests import test_kda_subchunk as m
+    expected = {"test_subchunk_equals_loop_fp64",
+                "test_gradients_match_loop_fp64",
+                "test_tiny_decay_finite_across_subchunks",
+                "test_fp32_realistic_shape"}
+    _drift_guard(m, expected)
+    combos = 0
+    for sub in (1, 3, 5, 16, 64):
+        for chunk in (32, 50):
+            for use_keep, use_seg, carry in (
+                    (False, False, False), (True, False, True),
+                    (False, True, False), (True, True, False)):
+                m.test_subchunk_equals_loop_fp64(sub, chunk, use_keep,
+                                                 use_seg, carry)
+                combos += 1
+    assert combos == 40, combos
+    m.test_gradients_match_loop_fp64()
+    m.test_tiny_decay_finite_across_subchunks()
+    m.test_fp32_realistic_shape()
+    _pass("test_kda_subchunk_suite",
+          "T136 KDA sub-chunk: 40 parametrize combos (expanded "
+          "explicitly) + 3 plain tests under the daily gate")
 
 
 def test_sidecar_coverage_guard():

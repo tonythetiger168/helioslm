@@ -31,6 +31,12 @@ Covered features (exactly the ones those files use):
   itself.
 - ``MonkeyPatch.context()`` — supports setattr/setitem/delattr/delitem and
   undoes everything on exit. Only the subset used by the sidecars.
+- ``approx(expected, rel=None, abs=None)`` — numeric (real scalar) subset of
+  ``pytest.approx`` with pytest's defaults (rel=1e-6, abs=1e-12) and
+  comparison rule ``|actual - expected| <= max(rel*|expected|, abs)``.
+  Sequences, numpy arrays and dicts are NOT supported; using them raises
+  loudly (TypeError from the arithmetic) instead of silently mis-comparing.
+  Added 2026-12-31 for test_toy_bpe (its only approx use is a scalar).
 """
 
 import contextlib
@@ -92,9 +98,40 @@ class _MonkeyPatch:
             mp.undo()
 
 
+class _Approx:
+    """Numeric-scalar subset of pytest.approx; see module docstring."""
+
+    def __init__(self, expected, rel=None, abs=None):  # noqa: A002 - pytest API
+        if not isinstance(expected, (int, float)):
+            raise TypeError(
+                f"pytest shim approx supports real scalars only, got "
+                f"{type(expected).__name__}")
+        self.expected = expected
+        self.rel = 1e-6 if rel is None else rel
+        self.abs = 1e-12 if abs is None else abs
+
+    def __eq__(self, actual):
+        if not isinstance(actual, (int, float)):
+            return NotImplemented
+        # pytest's rule: |actual - expected| <= max(rel*|expected|, abs)
+        return (abs(actual - self.expected)
+                <= max(self.rel * abs(self.expected), self.abs))
+
+    def __ne__(self, actual):
+        eq = self == actual
+        return eq if eq is NotImplemented else not eq
+
+    def __repr__(self):
+        return f"approx({self.expected!r}, rel={self.rel}, abs={self.abs})"
+
+
 class _PytestShim:
     mark = _Mark()
     MonkeyPatch = _MonkeyPatch
+
+    @staticmethod
+    def approx(expected, rel=None, abs=None):  # noqa: A002 - pytest API
+        return _Approx(expected, rel=rel, abs=abs)
 
     @staticmethod
     def fixture(*args, **kwargs):
