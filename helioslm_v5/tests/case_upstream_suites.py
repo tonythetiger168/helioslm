@@ -1375,6 +1375,7 @@ FOLDED_SIDECARS = {
     "test_smebu_sandwich": "test_smebu_sandwich_suite",
     "test_toy_bpe": "test_toy_bpe_suite",
     "test_kda_subchunk": "test_kda_subchunk_suite",
+    "test_lm_harness_generation": "test_lm_harness_generation_suite",
     "test_director_plan": "test_director_plan_suite",
     "test_zhtw_corpus": "test_zhtw_corpus_suite",
     "test_api_accounting": "test_api_accounting_suite",
@@ -4725,6 +4726,29 @@ def test_toy_bpe_suite():
     _pass("test_toy_bpe_suite",
           "Issue #5 toy BPE: all 5 sidecar tests under the daily gate "
           "(shared pytest shim, scalar approx)")
+
+
+def test_lm_harness_generation_suite():
+    """lm-eval generate_until context-window regression (PR #362) under
+    the daily gate: the one sidecar test with its three parametrize
+    cases (generation budget below, equal to and above the context
+    length) expanded explicitly — exactly the set the decorator lists.
+    No lm-eval install, fixture, network or GPU needed."""
+    from helioslm_v5.tests import test_lm_harness_generation as m
+    expected = {"test_generate_until_keeps_model_inputs_within_context"}
+    _drift_guard(m, expected)
+    cases = [
+        (2, [[7, 8], [7, 8, 1]]),
+        (4, [[5, 6, 7, 8], [6, 7, 8, 1], [7, 8, 1, 1], [8, 1, 1, 1]]),
+        (6, [[5, 6, 7, 8], [6, 7, 8, 1], [7, 8, 1, 1], [8, 1, 1, 1],
+             [1, 1, 1, 1], [1, 1, 1, 1]]),
+    ]
+    for max_new, windows in cases:
+        m.test_generate_until_keeps_model_inputs_within_context(
+            max_new, windows)
+    _pass("test_lm_harness_generation_suite",
+          "lm-eval generation window: 3 parametrize cases (expanded "
+          "explicitly) under the daily gate")
 
 
 def test_kda_subchunk_suite():
