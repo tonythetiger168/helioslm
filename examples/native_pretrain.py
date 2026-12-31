@@ -196,9 +196,21 @@ def train(args, log=print):
     summary = {"steps": done, "stopped": None}
     try:
         while done < args.steps:
-            if args.max_hours and (time.monotonic() - t0) / 3600 >= args.max_hours:
-                summary["stopped"] = "max_hours"
-                break
+            # 2026-12-27 (v5.301): honor sub-tick budgets. On coarse
+            # monotonic clocks (observed on Windows: two consecutive
+            # time.monotonic() calls return the SAME value, so the first
+            # elapsed>=budget comparison is False even for a 3.6 ns
+            # budget) a --max-hours budget smaller than one clock tick
+            # could never expire before the first chunk ran to
+            # completion. Such a budget means "no usable time at all";
+            # the only honest behavior a sub-tick budget supports is to
+            # stop immediately.
+            if args.max_hours:
+                budget_s = args.max_hours * 3600
+                if (time.monotonic() - t0) >= budget_s or \
+                        budget_s < time.get_clock_info("monotonic").resolution:
+                    summary["stopped"] = "max_hours"
+                    break
             free_gb = shutil.disk_usage(out).free / 2**30
             if free_gb < args.min_free_gb:
                 summary["stopped"] = f"low_disk_{free_gb:.1f}GB"

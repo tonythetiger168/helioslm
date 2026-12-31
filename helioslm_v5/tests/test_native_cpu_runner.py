@@ -1,7 +1,11 @@
 """Development-only CPU trainer recovery contracts, using synthetic token IDs."""
 import shutil
 import torch
-import pytest
+try:
+    import pytest
+except ImportError:
+    # v5.301: also executed directly by the daily gate (no pytest installed).
+    from helioslm_v5.tests._pytest_shim import pytest
 from examples.native_cpu_runner import CpuRun, tiny_config
 
 

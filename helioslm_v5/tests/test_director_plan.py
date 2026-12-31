@@ -2,7 +2,52 @@ import copy
 import json
 from pathlib import Path
 
-import pytest
+try:
+    import pytest
+except ImportError:
+    # v5.294: this file is also executed directly by the daily TESTS
+    # suite (case_upstream_suites.test_director_plan_suite), where
+    # pytest is not installed. The shim covers exactly the two pytest
+    # features used below: raises (pytest semantics: re.search on
+    # str(exception) when match is given) and mark.parametrize. Unlike
+    # the older identity shims, parametrize here must RECORD the mark
+    # on the function as ``pytestmark`` — the daily-gate wrapper reads
+    # the case list back from that attribute (same attribute real
+    # pytest sets) and iterates the cases itself.
+    import contextlib as _contextlib
+    import re as _re
+
+    class _ParametrizeMark:
+        def __init__(self, args, kwargs):
+            self.name = "parametrize"
+            self.args = args
+            self.kwargs = kwargs
+
+    class _Mark:
+        @staticmethod
+        def parametrize(*args, **kwargs):
+            def deco(f):
+                f.pytestmark = [_ParametrizeMark(args, kwargs)]
+                return f
+            return deco
+
+    class _PytestShim:
+        mark = _Mark()
+
+        @staticmethod
+        @_contextlib.contextmanager
+        def raises(exc, match=None):
+            try:
+                yield
+            except exc as e:
+                if match is not None and not _re.search(match, str(e)):
+                    raise AssertionError(
+                        f"raised {e!r}, which does not match /{match}/"
+                    ) from None
+                return
+            raise AssertionError(f"{exc.__name__} was not raised")
+
+    pytest = _PytestShim()
 
 from helioslm_v5.agent.director_plan import validate_director_plan
 

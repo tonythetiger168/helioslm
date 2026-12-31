@@ -1,5 +1,11 @@
 """Tests for the Issue #5 BPE tokenizer training path."""
-import pytest
+try:
+    import pytest
+except ImportError:
+    # 2026-12-31 (limitations round): also executed directly by the daily
+    # gate (no pytest installed); the shared shim covers importorskip
+    # (loud), raises and the scalar approx used below.
+    from helioslm_v5.tests._pytest_shim import pytest
 
 from examples.train_toy_bpe import train_tokenizer, split_corpus
 

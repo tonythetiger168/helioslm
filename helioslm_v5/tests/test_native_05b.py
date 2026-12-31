@@ -2,7 +2,11 @@ from dataclasses import asdict
 import hashlib
 import shutil
 import torch
-import pytest
+try:
+    import pytest
+except ImportError:
+    # v5.301: also executed directly by the daily gate (no pytest installed).
+    from helioslm_v5.tests._pytest_shim import pytest
 from examples.native_05b import NativeConfig,NativeLM,RMSNorm,rotary
 
 

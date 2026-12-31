@@ -313,12 +313,24 @@ def test_prepare_data_script():
             for i in range(30):
                 f.write(json.dumps({"text": f"資料 {i} data line"}) + "\n")
         out = Path(d) / "out"
-        r = subprocess.run(
-            [sys.executable, str(_REPO / "examples" / "pilot_prepare_data.py"),
-             "--text", str(src), "--vocab", "9000", "--zh-seed", "both",
-             "--val-fraction", "0.1", "--out", str(out)],
-            capture_output=True, text=True, env={"RAYON_NUM_THREADS": "1",
-                                                 "PATH": "/usr/bin:/bin"})
+        cmd = [sys.executable, str(_REPO / "examples" / "pilot_prepare_data.py"),
+               "--text", str(src), "--vocab", "9000", "--zh-seed", "both",
+               "--val-fraction", "0.1", "--out", str(out)]
+        env = {"RAYON_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"}
+        # 2026-12-31 (v5.302): the stripped env also drops SystemRoot;
+        # WSAStartup — reached via torch._guards -> unittest.mock ->
+        # asyncio -> _overlapped — then fails INTERMITTENTLY with OSError
+        # WinError 10106 inside the subprocess (observed in the 2026-12-27
+        # daily gate here and in test_decontam, both green standalone).
+        # Pass the Windows system variables through (PATH stays isolated)
+        # and retry exactly once if the provider-init flake still hits.
+        import os
+        for var in ("SystemRoot", "SystemDrive", "WINDIR"):
+            if var in os.environ:
+                env[var] = os.environ[var]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        if r.returncode != 0 and "WinError 10106" in r.stderr:
+            r = subprocess.run(cmd, capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stderr[-2000:]
         meta = json.loads((out / "meta.json").read_text())
         sp = meta["splits"]

@@ -579,6 +579,35 @@ def _verify(task, root):
                                         newline="\n")
         for rel in list(task["visible"]) + [HIDDEN_NAME]:
             code, out = tb.run_command(f"python3 {rel}", work)
+            if code == 124:
+                # Retry exactly once: a trivial deterministic test script
+                # can hit the 10 s CMD_TIMEOUT_S under sustained gate CPU
+                # load (cold python3 spawn right after torch-heavy suites;
+                # observed 2026-12-10 in the daily gate, never standalone).
+                code, out = tb.run_command(f"python3 {rel}", work)
+            if code == 124:
+                # 2026-12-27 (v5.301), correcting the 2026-12-10 (v5.294)
+                # design: a PERSISTENT timeout is not an infra failure, it
+                # is a legitimate task outcome — a solution that hangs is
+                # not resolved. swe/12-binary-search's untouched repo loops
+                # forever on absent targets BY DESIGN (see its issue text),
+                # so the untouched-verify of that task always lands here;
+                # raising loudly (the v5.294 behavior) made the daily gate
+                # red on every run. The one-shot retry above absorbs the
+                # spurious CPU-load flake; what remains is a real hang.
+                tag = "hidden" if rel == HIDDEN_NAME else rel
+                return False, f"{tag} timed out (persistent hang)"
+            if code in (126, 127):
+                # 2026-12-10 (v5.294): rc 126/127 is a sandbox
+                # INFRASTRUCTURE failure (not executable / command not
+                # found — e.g. python3 missing from the sandbox PATH), not
+                # a test outcome. Returning False here would let
+                # SweMacroEnv memoize a phantom failure and report it as a
+                # model regression; raise loudly instead so the real cause
+                # surfaces.
+                raise RuntimeError(
+                    f"swe sandbox infra failure rc={code} running "
+                    f"{rel}: {out.strip()[:200]}")
             if code != 0:
                 last = out.strip().splitlines()[-1:] or [""]
                 tag = "hidden" if rel == HIDDEN_NAME else rel

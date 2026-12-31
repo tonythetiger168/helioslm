@@ -572,6 +572,19 @@ TESTS = [
     # fixtures, no network).
     case_upstream_suites.test_trust_gate_clarify_suite,
     case_upstream_suites.test_zh_tokenizer_coverage_suite,
+    # 2026-12-31 (v5.302; implemented 2026-12-10, carried over the
+    # v5.294-v5.301 upstream rounds): five sidecar folds + gate hardening
+    case_upstream_suites.test_selfgen_meta_suite,
+    case_upstream_suites.test_quant_calib_suite,
+    case_upstream_suites.test_mimo_hybrid_suite,
+    case_upstream_suites.test_swarm_parallel_suite,
+    case_upstream_suites.test_smebu_sandwich_suite,
+    # 2026-12-31 limitations round: pytest-shaped backlog folds via the
+    # shared _pytest_shim (which gained a scalar approx for toy_bpe)
+    case_upstream_suites.test_toy_bpe_suite,
+    case_upstream_suites.test_kda_subchunk_suite,
+    case_upstream_suites.test_swe_sandbox_infra_loud,
+    case_upstream_suites.test_pytest_shim,
     case_upstream_suites.test_sidecar_coverage_guard,
 ]
 

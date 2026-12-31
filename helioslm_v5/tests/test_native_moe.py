@@ -2,7 +2,11 @@
 import json
 from dataclasses import replace
 
-import pytest
+try:
+    import pytest
+except ImportError:
+    # v5.302: also executed directly by the daily gate (no pytest installed).
+    from helioslm_v5.tests._pytest_shim import pytest
 import torch
 
 from examples.native_moe import NativeMoEConfig, NativeMoELM

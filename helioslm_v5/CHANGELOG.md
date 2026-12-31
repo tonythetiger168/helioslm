@@ -1,5 +1,98 @@
 # HeliosLM v5 Changelog
 
+## v5.302 (2026-12-31) - fold SelfGen/quant-calib/MiMo/swarm/SMEBU sidecars; gate hardening
+
+Implemented 2026-12-10; carried over the upstream native-model week
+(v5.294-v5.300) and the upstream v5.301 README-appendix round, which
+took the v5.301 number this work was staged under on 2026-12-27. The
+2026-12-27 gate run was interrupted at 287/289 with two environment
+flakes (below); landing completed 2026-12-31 on the 95082e6 base.
+
+- Daily-maintenance fold: `test_selfgen_meta` (T41 RSI routes 2/6
+  SelfGenEnv + MetaPrefetcher oracles), `test_quant_calib` (v5.42
+  Phase 2.3 calibration x quantization cross oracles),
+  `test_mimo_hybrid` (T96 roadmap B2-1/B2-2 MiMo-style sliding/global
+  interleave + learnable attention sink), `test_swarm_parallel`
+  (T80/B1-6 true parallel swarm delegation; its speedup pin asserts
+  two 0.6 s sleepers finish in <0.95 s) and `test_smebu_sandwich`
+  (T111/U7 SMEBU expert-bias + depth-scaled sandwich norm) moved from
+  EXEMPT to FOLDED with drift-guarded wrappers in
+  `tests/case_upstream_suites.py`, registered in the TESTS list. All
+  five are plain zero-fixture function suites, ~60 s combined cold on
+  CPU. EXEMPT backlog: 62 -> 57 files (FOLDED 170 / EXEMPT 57 = 227
+  sidecars on disk). Triaged and left EXEMPT, with reasons recorded in
+  the case_upstream_suites banner: `test_toy_bpe` and
+  `test_kda_subchunk` (import pytest with no in-file shim),
+  `test_multiseed` and `test_midtrain` (subprocess runs of repo
+  scripts; multiseed also imports pytest), `test_std_bench`
+  (ThreadingHTTPServer port binding, same class as test_hsh_web).
+- Gate fix (upstream #341 gap, same class in the native week):
+  `tests/test_director_plan.py` and the five upstream native sidecars
+  (`test_native_05b`, `test_native_cpu_runner`,
+  `test_native_corpus_review_audit`, `test_native_pretrain`,
+  `test_native_moe`) imported bare pytest, so the daily gate - which
+  runs without pytest - fails with ModuleNotFoundError.
+  test_director_plan carries the in-file shim (raises with re.search
+  match semantics; mark.parametrize records `pytestmark`); the native
+  five share the new `tests/_pytest_shim.py` (raises, parametrize
+  recording, identity fixture, importorskip that raises LOUDLY instead
+  of skipping - a silent skip would shrink gate coverage unnoticed -
+  and a minimal MonkeyPatch with undo). Real pytest still wins when
+  installed. Regression pin: `test_pytest_shim`.
+- Gate fix (swe sandbox timeout semantics, correcting the 2026-12-10
+  loud-raise): `SweMacroEnv._outcome` memoized ANY nonzero sandbox
+  exit code as a test outcome, so one flaky subprocess became a
+  deterministic-looking phantom regression for the rest of the process
+  (observed 2026-12-10 as swe/19-env-bool red inside the daily gate,
+  green standalone). `_outcome` (test path) and `swe_bench._verify`
+  now retry rc 124 exactly once, raise RuntimeError on rc 126/127
+  (not executable / command not found - genuine infra failures, never
+  memoized), and treat a PERSISTENT 124 as a real hang = legitimate
+  task failure (memoizable False). The 12-10 loud-raise made the gate
+  red on every run because swe/12-binary-search's untouched repo loops
+  forever on absent targets BY DESIGN (its issue text says so), so the
+  untouched-verify of that task always ends in a timeout; a solution
+  that hangs is not resolved. Regression pin
+  `test_swe_sandbox_infra_loud` covers the loud 126/127 paths, the
+  persistent-124 failure path and the single-flake recovery path. No
+  model-quality threshold was relaxed.
+- Environment fix: `examples/native_pretrain.py` `--max-hours` never
+  fired for sub-tick budgets on coarse monotonic clocks. Measured on
+  Windows (torch 2.14.0+cpu): two consecutive `time.monotonic()` calls
+  can return the SAME value, so the first `elapsed >= budget` check is
+  False even for a 3.6 ns budget (the test uses 1e-12 h) and the whole
+  chunk ran to completion - `test_bounds_stop_without_skipping` failed
+  with steps=4, stopped=None. A budget smaller than one clock tick
+  means "no usable time at all"; the check now also stops when
+  `budget_s < time.get_clock_info("monotonic").resolution`.
+- Environment fix (interrupted 2026-12-27 gate, root-caused
+  2026-12-31): `test_pretrain_pilot.test_prepare_data_script` and
+  `test_decontam.test_prepare_data_decontaminates` spawn
+  `sys.executable examples/pilot_prepare_data.py` with a fully
+  replaced env (`{"RAYON_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"}`)
+  that drops SystemRoot; WSAStartup - reached via torch._guards ->
+  unittest.mock -> asyncio -> _overlapped - then fails INTERMITTENTLY
+  with OSError WinError 10106 inside the subprocess (both red in the
+  2026-12-27 gate at 287/289, green standalone). The env now passes
+  SystemRoot/SystemDrive/WINDIR through (PATH stays isolated) and the
+  subprocess is retried exactly once if the 10106 signature still
+  appears.
+- Test calibration SUPERSEDED: the 2026-12-27 atol=1e-6 relaxation of
+  `test_native_moe.py` causal-prefix assertion is replaced by
+  upstream's better fix (#359): compare against a blocked-dispatch
+  reference that never sees the suffix (rtol=1e-6, atol=1e-7) plus a
+  zero-gradient causality oracle. Our shim import on that file is
+  kept; the atol patch is dropped. Measured evidence from 2026-12-27
+  stays on record: blocked/batched bitwise causal (max|diff|=0.0,
+  0/492), grouped max|diff|=2.98e-8 (~2^-25, 20/492) from
+  reduction-order noise - float accumulation, not leakage.
+- Honest reporting: `test_decontam_suite` and
+  `test_package_tiers_suite` printed a fixed "5/6" / "16/17 self-skips"
+  message that became a lie once `tokenizers` was installed; both now
+  report the real run count (6/6 and 17/17 here). Dependency note:
+  this environment has tokenizers 0.23.3 (1.0.1 lacks
+  `Tokenizer.get_vocab_size`, which the harness tests use).
+
 ## v5.301 (2026-12-28) - README appendix: AI EDA closed-loop plan
 
 - `README.md`: new appendix "AI EDA closed-loop plan (HeliosLM + minisim
