@@ -1,6 +1,6 @@
 # HeliosLM v5 Changelog
 
-## v5.303 (2026-12-31) - hsh: reversible compaction with a `recall` tool
+## v5.303 (2026-12-31) - hsh: reversible compaction with a `recall` tool; native `--optim asm`
 
 - `hsh/compaction.py`: compaction summaries can now be reversed. The
   shadowed events were always kept in the append-only session log; with
@@ -14,6 +14,17 @@
   empty-log and automatic-mode (tool listed, off switch) cases;
   `test_hsh_presets` tool lists include `recall`.
 - Docs: `docs/HSH_HARNESS.md` H6 section.
+- Native pretraining: `examples/native_pretrain.py --optim asm` trains
+  the hidden weight matrices with Angle-Scheduled Muon (vendored as
+  `helioslm_v5/src/training/asm_optim.py` from AMAP-ML/ASM, Apache-2.0,
+  commit b99968b; Newton-Schulz MIT notice in
+  `src/training/third_party_licenses/`), with embeddings, MoE routers
+  and 1-D parameters kept in AdamW on the usual LR plan. Recipe flags
+  `--asm-peak/--asm-b/--asm-transition-frac` default to upstream's GPT
+  127M/300M values and are recorded in `identity.json` (AdamW runs'
+  identities are unchanged). `pretrain(optim="asm")` checkpoints both
+  states; kill + resume matches the uninterrupted run bitwise on CPU
+  (`test_native_pretrain`). Ablation arm only; no measurement yet.
 
 ## v5.302 (2026-12-31) - fold SelfGen/quant-calib/MiMo/swarm/SMEBU sidecars; gate hardening
 
