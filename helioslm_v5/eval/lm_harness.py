@@ -197,10 +197,14 @@ class HeliosHarnessLM(LM):
             if isinstance(until, str):
                 until = [until]
             max_new = int(kwargs.get("max_gen_toks", 256))
-            ids = self.tok_encode(context)[-(self.max_length - max_new):] or [self.eot_token_id]
+            context_budget = self.max_length - max_new
+            if context_budget <= 0:
+                # Long generation uses a rolling window with the full prompt suffix.
+                context_budget = self.max_length
+            ids = self.tok_encode(context)[-context_budget:] or [self.eot_token_id]
             gen = []
             for _ in range(max_new):
-                logp = self._logprobs(ids + gen)
+                logp = self._logprobs((ids + gen)[-self.max_length:])
                 nxt = int(logp[-1].argmax())
                 if nxt == self.eot_token_id:
                     break
