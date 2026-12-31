@@ -29,6 +29,11 @@ Capacity probe: ``--bench-steps N`` trains N steps in a scratch
 directory under ``--out`` and prints tokens/s, peak memory, checkpoint
 size and save+reload seconds, then exits. Use it before sizing a run.
 
+Optimizer: ``--optim asm`` (v5.304) trains the hidden weight matrices
+with Angle-Scheduled Muon (``helioslm_v5/src/training/asm_optim.py``,
+vendored, Apache-2.0) instead of AdamW, for an A/B against the default
+on the same data and steps. Its recipe is recorded in ``identity.json``.
+
 MoE runs: the routing biases are updated after every optimizer step by
 ``pretrain`` (aux-loss-free balancing); after each chunk the per-layer
 bias spread (``NativeMoELM.routing_stats``) is appended to
@@ -61,10 +66,12 @@ sys.path.insert(0, str(_REPO))
 from examples.native_05b import NativeConfig, NativeLM  # noqa: E402
 from examples.native_moe import NativeMoEConfig, NativeMoELM  # noqa: E402
 from helioslm_v5.src.training.pretrain import TokenShard, pretrain  # noqa: E402
+from helioslm_v5.src.training.asm_optim import asm_plan  # noqa: E402
 
 SOURCES = (_REPO / "examples" / "native_05b.py",
            _REPO / "examples" / "native_pretrain.py",
            _REPO / "helioslm_v5" / "src" / "training" / "pretrain.py")
+ASM_SOURCES = (_REPO / "helioslm_v5" / "src" / "training" / "asm_optim.py",)
 MOE_SOURCES = (_REPO / "examples" / "native_moe.py",
                _REPO / "helioslm_v5" / "src" / "moe" / "sigmoid_moe.py",
                _REPO / "helioslm_v5" / "configs" / "config_v5.py")
@@ -126,7 +133,8 @@ def native_config(meta, args):
 
 def run_identity(cfg, data, meta, args):
     moe = isinstance(cfg, NativeMoEConfig)
-    sources = SOURCES + (MOE_SOURCES if moe else ())
+    asm = getattr(args, "optim", "adamw") == "asm"
+    sources = SOURCES + (MOE_SOURCES if moe else ()) + (ASM_SOURCES if asm else ())
     ident = {"schema": 1,
              "model": "native_moe.NativeMoELM" if moe else "native_05b.NativeLM",
              "config": asdict(cfg), "parameters": cfg.parameter_count(),
@@ -140,7 +148,27 @@ def run_identity(cfg, data, meta, args):
             "sources": {p.name: _sha(p) for p in sources}}
     if moe:
         ident["active_parameters"] = cfg.active_parameter_count()
+    if asm:
+        # only written for ASM runs, so the AdamW identity schema is unchanged
+        # (its source digests still change whenever a hashed file changes)
+        ident["optim"] = {"name": "asm", **asm_plan(args.schedule_total, args.warmup,
+                                                    **asm_cfg(args))}
     return ident
+
+
+def asm_cfg(args):
+    return {"peak": args.asm_peak, "b": args.asm_b,
+            "transition_frac": args.asm_transition_frac}
+
+
+def check_asm(args):
+    """Reject an invalid ASM recipe before any output is written."""
+    if getattr(args, "optim", "adamw") != "asm":
+        return
+    try:
+        asm_plan(args.schedule_total, args.warmup, **asm_cfg(args))
+    except ValueError as exc:
+        raise SystemExit(f"--optim asm: {exc}") from None
 
 
 def check_identity(out, ident):
@@ -173,6 +201,7 @@ def train(args, log=print):
     cfg = native_config(meta, args)
     if args.schedule_total < args.steps:
         raise SystemExit("--schedule-total must be >= --steps")
+    check_asm(args)
     device = args.device
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -225,7 +254,8 @@ def train(args, log=print):
                 ckpt_every=args.ckpt_every, seed=args.seed, device=device,
                 dtype=dtype, bytes_per_token=meta["val_bytes_per_token"],
                 peak_flops=args.peak_tflops * 1e12 if args.peak_tflops else None,
-                model_factory=model_factory, log=log)
+                model_factory=model_factory, optim=args.optim,
+                asm_cfg=asm_cfg(args) if args.optim == "asm" else None, log=log)
             done = summary["steps"]
             if moe and built:
                 with (out / "routing.jsonl").open("a") as f:
@@ -305,6 +335,15 @@ def parser():
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--grad-accum", type=int, default=8)
     ap.add_argument("--lr", type=float, default=6e-4)
+    ap.add_argument("--optim", choices=["adamw", "asm"], default="adamw",
+                    help="asm: Angle-Scheduled Muon on hidden matrices (ablation arm; "
+                         "embeddings/routers/1-D stay AdamW at --lr)")
+    ap.add_argument("--asm-peak", type=float, default=0.016,
+                    help="ASM angle at the transition step (upstream GPT recipe)")
+    ap.add_argument("--asm-b", type=float, default=1.0,
+                    help="ASM decay exponent after the transition")
+    ap.add_argument("--asm-transition-frac", type=float, default=0.125,
+                    help="transition step as a fraction of --schedule-total")
     ap.add_argument("--warmup", type=int, default=1000)
     ap.add_argument("--schedule", choices=["cosine", "wsd"], default="cosine")
     ap.add_argument("--schedule-total", type=int, required=True,

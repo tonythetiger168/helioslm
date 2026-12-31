@@ -201,3 +201,125 @@ def test_harness_loads_native_run(tmp_path):
     (data / "tokenizer.json").write_text((data / "tokenizer.json").read_text() + " ")
     with pytest.raises(ValueError, match="tokenizer"):
         load_pilot(out, data)
+
+
+# ----- v5.304: --optim asm (Angle-Scheduled Muon ablation arm) -----------
+
+MOE_TINY = ["--arch", "moe", "--experts", "4", "--top-k", "2", "--expert-hidden", "16",
+            "--first-dense", "1"]
+
+
+@pytest.mark.parametrize("arch", ["dense", "moe"])
+def test_asm_trains_and_resumes_exactly(tmp_path, arch):
+    extra = (["--optim", "asm"] + (MOE_TINY if arch == "moe" else []))
+    data = make_data(tmp_path)
+    one = tmp_path / "asm_one"
+    assert train(args(data, one, *extra), log=lambda *_: None)["steps"] == 4
+    st = weights(one)
+    assert set(st["opt"]) == {"adamw", "asm"}
+    assert st["opt"]["asm"]["param_groups"][0]["step"] == 4   # ASM counter
+    assert all(s["step"] == 4 for s in st["opt"]["adamw"]["state"].values())
+    ident = json.loads((one / "identity.json").read_text())
+    # default warmup 2 on a 4-step plan: transition normalized into [2, 3]
+    assert ident["optim"] == {"name": "asm", "steps": 4, "warmup": 1, "transition": 2,
+                              "lr": 0.02, "peak": 0.016, "b": 1.0, "preserve": False,
+                              "transition_frac": 0.125}
+    assert "asm_optim.py" in ident["sources"]
+    for name, chunk in (("killed", 2), ("chunked", 1)):
+        d = tmp_path / name
+        train(args(data, d, *extra, steps=2, ckpt=chunk), log=lambda *_: None)
+        st2 = weights(d)
+        assert st2["opt"]["asm"]["param_groups"][0]["step"] == 2
+        train(args(data, d, *extra, steps=4, ckpt=chunk), log=lambda *_: None)
+        same_state(st, weights(d))
+    # recipe binding: a different recipe or the other optimizer is refused
+    with pytest.raises(SystemExit, match="optim"):
+        train(args(data, one, *extra, "--asm-peak", "0.02", steps=4), log=lambda *_: None)
+    with pytest.raises(SystemExit, match="optim"):
+        train(args(data, one, *(MOE_TINY if arch == "moe" else [])), log=lambda *_: None)
+
+
+def test_asm_differs_from_adamw_and_adamw_schema_unchanged(tmp_path):
+    data = make_data(tmp_path)
+    adam, asm = tmp_path / "adam", tmp_path / "asm"
+    train(args(data, adam), log=lambda *_: None)
+    train(args(data, asm, "--optim", "asm"), log=lambda *_: None)
+    ia = json.loads((adam / "identity.json").read_text())
+    assert "optim" not in ia and "asm_optim.py" not in ia["sources"]
+    assert not torch.equal(weights(adam)["model"]["layers.0.q.weight"],
+                           weights(asm)["model"]["layers.0.q.weight"])
+    with pytest.raises(SystemExit, match="optim"):
+        train(args(data, adam, "--optim", "asm"), log=lambda *_: None)
+
+
+def test_run_dir_from_older_sources_is_refused_untouched(tmp_path):
+    """A run started before a hashed source changed (as every run started
+    before v5.304 is) is refused on resume, and nothing in it changes."""
+    data = make_data(tmp_path)
+    old = tmp_path / "old"
+    train(args(data, old, steps=2, ckpt=2), log=lambda *_: None)
+    ident = json.loads((old / "identity.json").read_text())
+    ident["sources"]["pretrain.py"] = "0" * 64      # digest of the older file
+    (old / "identity.json").write_text(json.dumps(ident, indent=2) + "\n")
+    before = {p.name: p.read_bytes() for p in old.iterdir() if p.is_file()}
+    with pytest.raises(SystemExit, match="sources"):
+        train(args(data, old, steps=4, ckpt=2), log=lambda *_: None)
+    assert {p.name: p.read_bytes() for p in old.iterdir() if p.is_file()} == before
+
+
+@pytest.mark.parametrize("bad", [
+    ["--asm-peak", "nan"], ["--asm-peak", "inf"], ["--asm-peak", "0"],
+    ["--asm-b", "-1"], ["--asm-b", "inf"],
+    ["--asm-transition-frac", "1"], ["--asm-transition-frac", "0"],
+    ["--asm-transition-frac", "nan"]])
+def test_asm_invalid_recipe_refused_before_any_output(tmp_path, bad):
+    data = make_data(tmp_path)
+    out = tmp_path / "never"
+    with pytest.raises(SystemExit, match="--optim asm"):
+        train(args(data, out, "--optim", "asm", *bad), log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_asm_plan_too_short_refused_before_any_output(tmp_path):
+    data = make_data(tmp_path)
+    out = tmp_path / "never2"
+    with pytest.raises(SystemExit, match="at least 3"):
+        train(args(data, out, "--optim", "asm", steps=2, total=2, ckpt=2),
+              log=lambda *_: None)
+    assert not out.exists()
+    with pytest.raises(ValueError, match="at least 3"):
+        pretrain(None, None, None, tmp_path / "never3", steps=2, batch=1, seq=1,
+                 optim="asm")
+    assert not (tmp_path / "never3").exists()
+
+
+def test_asm_plan_short_schedules_with_default_warmup_are_finite():
+    import math
+    from helioslm_v5.src.training.asm_optim import asm_plan, recipe_for
+    for steps in list(range(3, 1003)) + [5000, 16000, 305000]:
+        p = asm_plan(steps, 1000)              # native_pretrain default warmup
+        assert 1 <= p["warmup"] < p["transition"] < steps
+        r = recipe_for(steps, 1000)
+        ts = range(1, steps + 1) if steps <= 1002 else (1, p["transition"], steps - 1, steps)
+        assert all(math.isfinite(r.theta(t)) and r.theta(t) >= 0 for t in ts)
+    r = recipe_for(16000, 160)                 # upstream 127m shape
+    assert r.transition == 2000 and abs(r.theta(2000) - 0.016) < 1e-12
+    assert r.theta(16000) == 0.0
+    for bad in (dict(peak=float("nan")), dict(b=float("inf")), dict(lr=0.0),
+                dict(transition_frac=1.0), dict(transition_frac=-0.1), dict(peak=True)):
+        with pytest.raises(ValueError):
+            asm_plan(100, 10, **bad)
+    for steps in (2, 1, 0, 2.5, True):
+        with pytest.raises(ValueError):
+            asm_plan(steps, 10)
+
+
+def test_asm_routing_keeps_embeddings_and_routers_in_adamw():
+    from helioslm_v5.src.training.pretrain import _adamw_only
+    assert _adamw_only("embedding.weight") and _adamw_only("lm_head.weight")
+    assert _adamw_only("layers.1.moe.router.weight")
+    assert not _adamw_only("layers.0.q.weight")
+    assert not _adamw_only("layers.1.moe.experts.3.w13.weight")
+    with pytest.raises(ValueError):
+        pretrain(None, None, None, "/nonexistent-unused", steps=1, batch=1, seq=1,
+                 optim="sgd")
