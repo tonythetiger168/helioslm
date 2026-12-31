@@ -192,8 +192,13 @@ Tests: `helioslm_v5/tests/test_hsh_clinical.py`.
 - **Reversible compaction** (v5.303, plugin default `reversible: true`):
   shadowed events stay in the append-only log, so the summary message ends
   with a recovery pointer (`log seq first-last`) and the plugin registers a
-  `recall` tool that returns the exact original messages by seq range
-  and/or substring query (capped by `recall_max_chars`, default 8000).
+  `recall` tool that returns the original messages by seq range and/or
+  substring query, one `#seq <logged message JSON>` line each, so tool
+  calls keep their exact argument strings (reasoning is not returned).
+  Pages hold whole messages up to `recall_max_chars` (default 8000);
+  `offset` / `char_offset` fetch the next page or the rest of one oversize
+  message. Nested compactions and a session reloaded from JSONL stay
+  recallable.
   Set `reversible: false` for the old lossy behaviour.
 - **Subagents** (`subagent` tool): a child agent on `<parent>/subN` with
   its own preset; the parent's scoped tools are not inherited; depth is

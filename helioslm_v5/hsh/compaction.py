@@ -27,7 +27,9 @@ stay in the append-only log, so nothing is really gone. With
 ``reversible`` on (the plugin default) the summary message ends with a
 recovery pointer naming the shadowed seq range, and the plugin registers
 a ``recall`` tool that reads those originals back from the log (a seq
-range and/or a substring query, capped at ``max_chars``). The idea comes
+range and/or a substring query, paged by ``max_chars``). Each original
+comes back as the logged message JSON, so tool calls keep their exact
+argument strings; reasoning is not returned. The idea comes
 from published long-horizon agent work (archived originals plus recovery
 pointers in place of the pruned span); this is an independent
 implementation on hsh's own log, not ported code.
@@ -126,30 +128,36 @@ def _model_summary(agent, messages):
     return out["content"], out["usage"]
 
 
-def _render(ev):
-    """One shadowed surface event as a ``#seq role: text`` line."""
+def _original(ev):
+    """The surface message of one shadowed event, exactly as logged:
+    user text, assistant content + tool calls (raw argument strings), tool
+    result. Reasoning is left out (it was model-visible only for its turn
+    under the default ``keep_thinking``)."""
     t, d = ev["type"], ev["data"]
     if t == "user/message":
-        return f"#{ev['seq']} user: {d.get('content', '')}"
+        return {"role": "user", "content": d.get("content", "")}
     if t == "assistant/message":
-        m = d.get("message", {})
-        line = f"#{ev['seq']} assistant: {m.get('content', '')}"
-        names = [tc.get("name") or (tc.get("function") or {}).get("name") or "?"
-                 for tc in m.get("tool_calls") or []]
-        if names:
-            line += f" [tool calls: {', '.join(names)}]"
-        return line
-    m = d.get("message", {})
-    return f"#{ev['seq']} tool: {m.get('content', '')}"
+        m = {k: v for k, v in d.get("message", {}).items() if k != "reasoning"}
+        m.setdefault("role", "assistant")
+        return m
+    return dict(d.get("message", {}))
 
 
-def recall_originals(events, first=None, last=None, query=None, max_chars=8000):
-    """Exact text of shadowed (compacted-away) events, from the log.
+def recall_originals(events, first=None, last=None, query=None, max_chars=8000,
+                     offset=0, char_offset=0):
+    """Exact originals of shadowed (compacted-away) events, from the log.
 
-    Only events inside some ``context/shadow`` range are returned (the rest
-    is model-visible anyway). ``first``/``last`` bound the seq range;
-    ``query`` keeps events whose text contains it (case-insensitive).
-    Output is capped at ``max_chars``; a cut says so."""
+    Each message is one ``#seq <JSON>`` line: the logged message, so tool
+    calls keep their exact argument strings. Only events inside some
+    ``context/shadow`` range are returned (the rest is model-visible
+    anyway); nested and repeated compactions all stay reachable.
+    ``first``/``last`` bound the seq range; ``query`` keeps messages whose
+    JSON contains it (case-insensitive). Pages hold whole messages up to
+    ``max_chars``; ``offset`` skips that many matches, and the footer
+    names the next ``offset``. A single message longer than ``max_chars``
+    is paged by ``char_offset`` instead."""
+    if max_chars < 1 or offset < 0 or char_offset < 0:
+        raise ValueError("max_chars must be >= 1 and offsets >= 0")
     ranges = [(e["data"]["first"], e["data"]["last"]) for e in events
               if e["type"] == "context/shadow"]
     if not ranges:
@@ -157,22 +165,42 @@ def recall_originals(events, first=None, last=None, query=None, max_chars=8000):
     lo = first if first is not None else min(a for a, _ in ranges)
     hi = last if last is not None else max(b for _, b in ranges)
     q = query.lower() if query else None
-    lines = []
+    hits = []
     for ev in events:
         if ev["type"] not in ("user/message", "assistant/message", "tool/result"):
             continue
         if not (lo <= ev["seq"] <= hi) or not any(a <= ev["seq"] <= b for a, b in ranges):
             continue
-        line = _render(ev)
+        line = f"#{ev['seq']} " + json.dumps(_original(ev), ensure_ascii=False,
+                                            sort_keys=True)
         if q and q not in line.lower():
             continue
-        lines.append(line)
-    if not lines:
+        hits.append(line)
+    if not hits:
         return "No compacted message matches that range or query."
-    out = "\n".join(lines)
-    if len(out) > max_chars:
-        out = out[:max_chars] + (f"\n[cut at {max_chars} chars; narrow first/last "
-                                 "or add a query]")
+    if offset >= len(hits):
+        return f"offset {offset} is past the last of {len(hits)} matching messages."
+    total, page, used, i = len(hits), [], 0, offset
+    while i < total:
+        line = hits[i]
+        if not page and len(line) > max_chars:
+            # one oversize message: page it by characters
+            part = line[char_offset:char_offset + max_chars]
+            end = char_offset + len(part)
+            more = (f"\n[message {i + 1} of {total}: chars {char_offset}-{end} of "
+                    f"{len(line)}; next: offset={i}, char_offset={end}]" if end < len(line)
+                    else f"\n[message {i + 1} of {total} done"
+                    + (f"; next: offset={i + 1}]" if i + 1 < total else "]"))
+            return part + more
+        if used + len(line) + 1 > max_chars:
+            break
+        page.append(line)
+        used += len(line) + 1
+        i += 1
+    out = "\n".join(page)
+    if i < total:
+        out += (f"\n[messages {offset + 1}-{i} of {total}; next: offset={i} "
+                "with the same first/last/query]")
     return out
 
 
@@ -199,7 +227,8 @@ def compaction(ctx, config=None):
             if agent is None:
                 raise RuntimeError("recall needs an agent session")
             return recall_originals(agent.session.events, args.get("first"),
-                                    args.get("last"), args.get("query"), max_chars)
+                                    args.get("last"), args.get("query"), max_chars,
+                                    args.get("offset", 0), args.get("char_offset", 0))
 
         ctx.tools.register(ToolDefinition(
             "recall", "Read the exact original text of conversation that was replaced "
@@ -210,7 +239,11 @@ def compaction(ctx, config=None):
                 "first": {"type": "integer", "description": "first log seq to read"},
                 "last": {"type": "integer", "description": "last log seq to read"},
                 "query": {"type": "string",
-                          "description": "keep only messages containing this text"}},
+                          "description": "keep only messages containing this text"},
+                "offset": {"type": "integer", "minimum": 0,
+                           "description": "matching messages to skip (next page)"},
+                "char_offset": {"type": "integer", "minimum": 0,
+                                "description": "position inside one oversize message"}},
              "additionalProperties": False}, recall_run,
             render=lambda a, v: v, concurrency_safe=True), ctx=ctx)
 
