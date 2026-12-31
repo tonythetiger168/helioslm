@@ -1,0 +1,35 @@
+"""Generation context-window regression without optional lm-eval dependencies."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from helioslm_v5.eval.lm_harness import HeliosHarnessLM
+
+
+@pytest.mark.parametrize("max_new, expected_windows", [
+    (2, [[7, 8], [7, 8, 1]]),
+    (4, [[5, 6, 7, 8], [6, 7, 8, 1], [7, 8, 1, 1], [8, 1, 1, 1]]),
+    (6, [[5, 6, 7, 8], [6, 7, 8, 1], [7, 8, 1, 1], [8, 1, 1, 1],
+         [1, 1, 1, 1], [1, 1, 1, 1]]),
+])
+def test_generate_until_keeps_model_inputs_within_context(max_new, expected_windows):
+    windows = []
+
+    def logprobs(ids):
+        windows.append(ids)
+        assert len(ids) <= 4
+        return torch.tensor([[0.0, 1.0]])
+
+    adapter = SimpleNamespace(
+        max_length=4, eot_token_id=0,
+        tok_encode=lambda _: [3, 4, 5, 6, 7, 8],
+        tok_decode=lambda ids: "x" * len(ids),
+        _logprobs=logprobs,
+    )
+
+    request = SimpleNamespace(args=("prompt", {"max_gen_toks": max_new}))
+    result = HeliosHarnessLM.generate_until(adapter, [request])
+    assert result == ["x" * max_new]
+    assert windows == expected_windows
