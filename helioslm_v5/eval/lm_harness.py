@@ -145,16 +145,27 @@ class HeliosHarnessLM(LM):
         return F.log_softmax(logits, dim=-1)
 
     def _score(self, context_ids, cont_ids):
-        """(sum log p(cont | context), all-greedy) with left truncation."""
+        """Score every continuation token using bounded disjoint windows.
+
+        Short continuations preserve the previous left-truncation contract.
+        Longer ones use consecutive windows, each with the most recent
+        available conditioning tokens that fit. Never discard score targets.
+        """
         if not cont_ids:
             return 0.0, True
-        ids = (context_ids + cont_ids)[-(self.max_length + 1):]
-        logp = self._logprobs(ids[:-1])
-        n = len(cont_ids)
-        target = torch.tensor(ids[-n:], device=self._device)
-        lp = logp[-n:]
-        total = lp.gather(-1, target[:, None]).sum().item()
-        greedy = bool((lp.argmax(-1) == target).all().item())
+        if self.max_length < 1:
+            raise ValueError("max_length must be positive")
+        ctx = list(context_ids) or [self.eot_token_id]
+        history = ctx + list(cont_ids)
+        total, greedy = 0.0, True
+        for start in range(0, len(cont_ids), self.max_length):
+            n = min(self.max_length, len(cont_ids) - start)
+            end = len(ctx) + start + n
+            ids = history[max(0, end - self.max_length - 1):end]
+            lp = self._logprobs(ids[:-1])[-n:]
+            target = torch.tensor(ids[-n:], device=self._device)
+            total += lp.gather(-1, target[:, None]).sum().item()
+            greedy = greedy and bool((lp.argmax(-1) == target).all().item())
         return total, greedy
 
     # ------------------------------------------------------------ lm-eval API

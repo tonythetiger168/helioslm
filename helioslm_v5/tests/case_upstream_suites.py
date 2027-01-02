@@ -4735,7 +4735,8 @@ def test_lm_harness_generation_suite():
     length) expanded explicitly — exactly the set the decorator lists.
     No lm-eval install, fixture, network or GPU needed."""
     from helioslm_v5.tests import test_lm_harness_generation as m
-    expected = {"test_generate_until_keeps_model_inputs_within_context"}
+    expected = {"test_generate_until_keeps_model_inputs_within_context",
+                "test_score_keeps_all_continuation_targets"}
     _drift_guard(m, expected)
     cases = [
         (2, [[7, 8], [7, 8, 1]]),
@@ -4746,6 +4747,7 @@ def test_lm_harness_generation_suite():
     for max_new, windows in cases:
         m.test_generate_until_keeps_model_inputs_within_context(
             max_new, windows)
+    m.test_score_keeps_all_continuation_targets()
     _pass("test_lm_harness_generation_suite",
           "lm-eval generation window: 3 parametrize cases (expanded "
           "explicitly) under the daily gate")
