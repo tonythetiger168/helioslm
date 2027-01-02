@@ -119,7 +119,7 @@ def count_params(model):
         n = p.numel()
         total += n
         if ("embed_tokens" in name or "lm_head" in name
-                or name.startswith("ple.embed.")):
+                or name.startswith("ple.embed.") or name == "embedding.weight"):
             emb += n
         if ".experts." in name:
             routed += n

@@ -124,8 +124,11 @@ def test_pretrain_factory_interface(tmp_path):
     from examples.native_05b import NativeConfig
     cfg = NativeConfig(vocab_size=61, hidden_size=32, intermediate_size=64,
                        num_layers=2, num_heads=4, num_kv_heads=2, max_context=16)
-    p = count_params(NativeTrainLM(cfg))
+    model = NativeTrainLM(cfg)
+    p = count_params(model)
     assert p["total"] == p["active"] == cfg.parameter_count()
+    assert p["embedding"] == model.embedding.weight.numel()
+    assert p["non_embedding"] == p["total"] - p["embedding"]
     with TokenShard(data / "train.bin") as tr, TokenShard(data / "val.bin") as va:
         with pytest.raises(ValueError, match="ce_chunk"):
             pretrain(cfg, tr, va, tmp_path / "c", steps=1, batch=1, seq=8,
