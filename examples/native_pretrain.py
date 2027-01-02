@@ -19,7 +19,7 @@ Bounds: ``--steps`` (optimizer steps this invocation may reach),
 when the output disk is short). A run stops, it never skips.
 
 Run identity: the first start writes ``identity.json`` (model config,
-data sizes and head/tail digests, tokenizer digest, seed, batch shape,
+data sizes and full SHA-256 digests, tokenizer digest, seed, batch shape,
 LR plan, source digests). A later start in the same directory refuses to
 resume when any of it differs, or when a checkpoint exists without an
 identity. ``--steps`` may grow between starts; the LR plan is fixed by
@@ -68,7 +68,7 @@ SOURCES = (_REPO / "examples" / "native_05b.py",
 MOE_SOURCES = (_REPO / "examples" / "native_moe.py",
                _REPO / "helioslm_v5" / "src" / "moe" / "sigmoid_moe.py",
                _REPO / "helioslm_v5" / "configs" / "config_v5.py")
-EDGE = 16 * 2**20          # bytes hashed at each end of a token file
+
 
 
 class NativeTrainLM(NativeLM):
@@ -93,17 +93,16 @@ def _sha(path):
     return h.hexdigest()
 
 
-def edge_digest(path):
-    """sha256 of size + first and last 16 MiB: cheap identity for big shards."""
+def shard_digest(path):
+    """Stream the entire shard: no unverified gap between head and tail."""
     path = Path(path)
-    size = path.stat().st_size
-    h = hashlib.sha256(str(size).encode())
-    with path.open("rb") as f:
-        h.update(f.read(EDGE))
-        if size > EDGE:
-            f.seek(max(EDGE, size - EDGE))
-            h.update(f.read())
-    return {"bytes": size, "edge_sha256": h.hexdigest()}
+    before = path.stat()
+    digest = _sha(path)
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns, before.st_ctime_ns, before.st_ino) != (
+            after.st_size, after.st_mtime_ns, after.st_ctime_ns, after.st_ino):
+        raise ValueError(f"shard changed while hashing: {path}")
+    return {"bytes": after.st_size, "sha256": digest}
 
 
 def native_config(meta, args):
@@ -127,12 +126,13 @@ def native_config(meta, args):
 def run_identity(cfg, data, meta, args):
     moe = isinstance(cfg, NativeMoEConfig)
     sources = SOURCES + (MOE_SOURCES if moe else ())
-    ident = {"schema": 1,
+    ident = {"schema": 2,
              "model": "native_moe.NativeMoELM" if moe else "native_05b.NativeLM",
              "config": asdict(cfg), "parameters": cfg.parameter_count(),
             "tokenizer_sha256": meta.get("tokenizer_sha256"),
-            "train": edge_digest(data / "train.bin"),
-            "val": edge_digest(data / "val.bin"),
+            "val_bytes_per_token": meta["val_bytes_per_token"],
+            "train": shard_digest(data / "train.bin"),
+            "val": shard_digest(data / "val.bin"),
             "seed": args.seed, "batch": args.batch, "seq": args.seq,
             "grad_accum": args.grad_accum, "lr": args.lr,
             "warmup": args.warmup, "schedule": args.schedule,

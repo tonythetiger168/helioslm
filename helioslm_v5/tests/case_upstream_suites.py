@@ -4927,6 +4927,7 @@ def test_native_pretrain_suite():
     from helioslm_v5.tests import test_native_pretrain as m
     names = {'test_chunked_and_killed_runs_match_uninterrupted',
              'test_mismatched_resume_is_refused',
+             'test_resume_detects_middle_shard_mutation',
              'test_bounds_stop_without_skipping',
              'test_bench_reports_capacity_and_cleans_up',
              'test_pretrain_factory_interface',
@@ -4942,7 +4943,7 @@ def test_native_pretrain_suite():
     finally:
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
-    _pass('test_native_pretrain_suite', '8 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench, harness load')
+    _pass('test_native_pretrain_suite', '9 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench, harness load')
 
 
 def test_native_moe_suite():
