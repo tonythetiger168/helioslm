@@ -1,7 +1,7 @@
 """Simulation-only Helios Robotics high-level output adapter prototype."""
 import json
 
-PROFILES = ("humanoid", "quadruped", "drone", "electric_vehicle")
+PROFILES = ("humanoid", "quadruped", "drone", "electric_vehicle", "cleanbot")
 
 
 def to_intent(model_output: str, profile: str, tick: int) -> dict:
