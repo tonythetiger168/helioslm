@@ -11,7 +11,7 @@ except ImportError:
     from helioslm_v5.tests._pytest_shim import pytest
 import torch
 
-from examples.native_pretrain import NativeTrainLM, bench, parser, train
+from examples.native_pretrain import NativeTrainLM, bench, parser, train, shard_digest
 from helioslm_v5.src.training.pretrain import TokenShard, count_params, pretrain
 
 TINY = ["--hidden", "32", "--intermediate", "64", "--layers", "2", "--heads", "4",
@@ -101,6 +101,29 @@ def test_mismatched_resume_is_refused(tmp_path):
     with pytest.raises(SystemExit, match="schedule-total"):
         train(args(data, tmp_path / "x", steps=8, total=4), log=lambda *_: None)
 
+
+
+def test_resume_detects_middle_shard_mutation(tmp_path):
+    data = make_data(tmp_path)
+    path = data / "train.bin"
+    # Larger than the original 2 x 16 MiB edge fingerprint.
+    with path.open("r+b") as f:
+        f.truncate(34 * 2**20)
+    out = tmp_path / "run"
+    # A fresh identity is persisted without training a large dataset.
+    options = args(data, out, "--max-hours", "1e-12")
+    train(options, log=lambda *_: None)
+    initial = shard_digest(path)
+    assert initial == shard_digest(path)
+    original_identity = (out / "identity.json").read_bytes()
+    with path.open("r+b") as f:
+        f.seek(17 * 2**20)
+        f.write(b"\x01")
+    assert shard_digest(path)["sha256"] != initial["sha256"]
+    with pytest.raises(SystemExit, match="train"):
+        train(options, log=lambda *_: None)
+    assert (out / "identity.json").read_bytes() == original_identity
+    assert not (out / "ckpt.pt").exists()
 
 def test_bounds_stop_without_skipping(tmp_path):
     data = make_data(tmp_path)
