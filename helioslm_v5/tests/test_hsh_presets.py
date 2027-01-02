@@ -177,7 +177,7 @@ def test_presets_isolate_agents_and_persona(tmp_path):
     c = create_agent(ctx, "c", CFG, "creator")
     assert names(ctx, m) == ["bash", "str_replace_editor"]
     assert names(ctx, s) == ["ask_user_question", "bash", "edit", "exit_plan_mode", "glob",
-                             "grep", "job_kill", "job_list", "job_output", "read", "skill",
+                             "grep", "job_kill", "job_list", "job_output", "read", "recall", "skill",
                              "subagent", "todo_write", "write"]
     assert "inspect" in names(ctx, c) and "inspect" not in names(ctx, s)
     assert ctx.tools.schemas() == []  # nothing leaked to the global scope
@@ -213,7 +213,7 @@ def test_patches(tmp_path):
     ctx = world(tmp_path)
     a = create_agent(ctx, "a", CFG, rows)
     assert names(ctx, a) == ["ask_user_question", "bash", "exit_plan_mode", "job_kill",
-                             "job_list", "job_output", "skill", "str_replace_editor",
+                             "job_list", "job_output", "recall", "skill", "str_replace_editor",
                              "subagent"]
     for bad in ([{"remove": "nope"}], [{"insert": [{"id": "persona", "name": "persona"}]}],
                 [{"insert": [{"id": "z", "name": "no-such-plugin"}]}], [{"frobnicate": 1}]):

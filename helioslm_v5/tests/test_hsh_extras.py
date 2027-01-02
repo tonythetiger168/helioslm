@@ -228,3 +228,136 @@ def test_hooks_file_post_prompt_stop(tmp_path):
     sent = json.loads(payloads.read_text().splitlines()[0])
     assert sent["hook_event_name"] == "PostToolUse" and sent["tool_input"]["path"] == "a.py"
     assert logged(a)
+
+
+# ----- reversible compaction (recall) ------------------------------------
+
+def test_reversible_compaction_pointer_and_recall(tmp_path):
+    from helioslm_v5.hsh.compaction import pointer_text, recall_originals
+    ad = ScriptedAdapter(fn=lambda r, i: f"answer {i} code=XK{i}7")
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "minimal", system_prompt="sys")
+    a.send("the build path is /opt/helios/out")
+    a.send("q2")
+    assert compact(a, summarizer, reversible=True) == "4 messages about arithmetic"
+    summ = a.session.last("compaction/summary")["data"]
+    assert summ["reversible"] is True
+    users = [m for m in derive_messages(a.session.events) if m["role"] == "user"]
+    assert users[0]["content"].endswith(pointer_text(summ["first"], summ["last"]))
+    # originals come back exactly, by range and by query
+    full = recall_originals(a.session.events, summ["first"], summ["last"])
+    assert "/opt/helios/out" in full and "answer 0 code=XK07" in full
+    hit = recall_originals(a.session.events, query="xk17")
+    assert "XK17" in hit and "/opt/helios" not in hit
+    assert recall_originals(a.session.events, query="nope").startswith("No compacted")
+    one = recall_originals(a.session.events, max_chars=20)
+    assert "char_offset=20" in one and len(one.splitlines()[0]) == 20
+    # visible (not shadowed) events are not returned
+    a.send("fresh question")
+    assert "fresh question" not in recall_originals(a.session.events)
+    assert logged(a)
+
+
+def test_recall_nothing_compacted():
+    from helioslm_v5.hsh.compaction import recall_originals
+    assert recall_originals([]).startswith("Nothing has been compacted")
+
+
+def test_automatic_reversible_compaction_registers_recall(tmp_path):
+    ad = ScriptedAdapter(fn=lambda r, i: "y" * 400)
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "standard",
+                     patches=[[{"replace": "compaction",
+                                "config": {"threshold_tokens": 150, "summarize": summarizer}}]])
+    for q in ("a", "b", "c"):
+        a.send(q)
+    last = ad.requests[-1]
+    summary = [m for m in last["messages"] if m["role"] == "user"
+               and m["content"].startswith("[Summary")]
+    assert summary and "recall(first=" in summary[0]["content"]
+    names = [t["name"] for t in last["header"].get("tools") or []]
+    assert "recall" in names
+    # and it can be turned off
+    ctx2 = world(tmp_path, ScriptedAdapter(fn=lambda r, i: "y" * 400))
+    b = create_agent(ctx2, "s2", CFG, "standard",
+                     patches=[[{"replace": "compaction",
+                                "config": {"threshold_tokens": 150, "summarize": summarizer,
+                                           "reversible": False}}]])
+    for q in ("a", "b", "c"):
+        b.send(q)
+    sm = [e for e in b.session.events if e["type"] == "user/message"
+          and e["data"].get("source") == "compaction"]
+    assert sm and "recall(" not in sm[-1]["data"]["content"]
+
+
+def _tool_world(tmp_path):
+    """An agent whose model calls a tool with exact JSON arguments."""
+    from helioslm_v5.hsh import tool as tool_deco  # noqa: F401
+    calls = {"n": 0}
+
+    def fn(r, i):
+        calls["n"] += 1
+        if calls["n"] % 2 == 1:
+            return {"content": "", "tool_calls": [{"id": f"c{i}", "name": "echo",
+                    "arguments": '{"path": "/srv/a b.txt", "n": %d}' % i}]}
+        return f"done {i}"
+
+    ad = ScriptedAdapter(fn=fn)
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "minimal")
+    ctx.tools.register(ToolDefinition(
+        "echo", "echo", {"type": "object", "properties": {"path": {"type": "string"},
+                                                          "n": {"type": "integer"}}},
+        lambda args, exe: f"read {args['path']} #{args['n']}"))
+    return a
+
+
+def test_recall_returns_exact_tool_arguments_and_pages(tmp_path):
+    from helioslm_v5.hsh.compaction import recall_originals
+    a = _tool_world(tmp_path)
+    for q in ("one", "two", "three"):
+        a.send(q)
+    compact(a, summarizer, reversible=True)
+    full = recall_originals(a.session.events)
+    raw = [e for e in a.session.events if e["type"] == "assistant/message"
+           and e["data"]["message"].get("tool_calls")]
+    assert raw
+    for e in raw:
+        args = e["data"]["message"]["tool_calls"][0]["arguments"]
+        assert json.dumps(args) in full  # exact raw argument string, escaped once
+    lines = [ln for ln in full.splitlines() if ln.startswith("#")]
+    # paging: whole messages, footer names the next offset, pages join to the full list
+    got, off = [], 0
+    while True:
+        page = recall_originals(a.session.events, max_chars=200, offset=off)
+        body = [ln for ln in page.splitlines() if ln.startswith("#")]
+        got += body
+        m = [ln for ln in page.splitlines() if "next: offset=" in ln and "char_offset" not in ln]
+        if not m:
+            break
+        off = int(m[0].split("next: offset=")[1].split()[0].rstrip("]"))
+    assert got == lines
+    assert recall_originals(a.session.events, offset=999).startswith("offset 999")
+    with pytest.raises(ValueError):
+        recall_originals(a.session.events, max_chars=0)
+
+
+def test_recall_after_repeated_compaction_and_restart(tmp_path):
+    from helioslm_v5.hsh import Session
+    from helioslm_v5.hsh.compaction import recall_originals
+    ad = ScriptedAdapter(fn=lambda r, i: f"reply {i}")
+    ctx = world(tmp_path, ad)
+    a = create_agent(ctx, "s", CFG, "minimal")
+    for round_ in range(3):
+        a.send(f"fact-{round_}: the key is K{round_}Z")
+        a.send("more")
+        compact(a, summarizer, reversible=True)
+    assert len([e for e in a.session.events if e["type"] == "context/shadow"]) == 3
+    for k in range(3):
+        assert f"K{k}Z" in recall_originals(a.session.events, query=f"k{k}z")
+    # the earliest original is still reachable through nested summaries
+    p = tmp_path / "s.jsonl"
+    a.session.save(p)
+    back = Session.load(p)
+    assert recall_originals(back.events) == recall_originals(a.session.events)
+    assert "fact-0" in recall_originals(back.events, query="fact-0")
