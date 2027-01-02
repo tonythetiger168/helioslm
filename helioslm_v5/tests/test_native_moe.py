@@ -50,6 +50,8 @@ def test_counts_match_modules_for_tiny_variants():
         p = count_params(m)
         assert p["total"] == c.parameter_count()
         assert p["active"] == c.active_parameter_count()
+        assert p["embedding"] == m.embedding.weight.numel()
+        assert p["non_embedding"] == p["total"] - p["embedding"]
 
 
 def test_routing_diagnostic():
