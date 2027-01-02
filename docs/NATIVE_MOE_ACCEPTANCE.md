@@ -80,3 +80,8 @@ using the existing native pretrain and native MoE suites. Record missing,
 failed and truncated attempts in the denominator. Do not conflate a passing
 CPU oracle with model quality, real CUDA grouped-mm performance, or live
 deployment validation.
+
+## Next-stage research
+
+See [edge agent and inference acceptance](NEXT_STAGE_EDGE_AGENT.md) for
+CPU-first expert tiering, long-context inference and hardware-aware routing.
