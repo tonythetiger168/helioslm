@@ -417,23 +417,29 @@ def evaluate(model, val, seq, max_windows, bytes_per_token, device, dtype):
     was = model.training
     model.eval()
     tot, n = 0.0, 0
-    for w in val.eval_windows(seq, max_windows):
-        x, y = w[0].to(device), w[1].to(device)
-        with torch.autocast(device.type, dtype=dtype,
-                            enabled=dtype != torch.float32):
-            logits = model(x)[0]
-        if len(w) > 2:              # SFT windows: score target tokens only
-            m = w[2].to(device).reshape(-1).float()
-            ce = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
-                                 y.reshape(-1), reduction="none")
-            tot += (ce * m).sum().item()
-            n += int(m.sum().item())
-            continue
-        tot += F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
-                               y.reshape(-1), reduction="sum").item()
-        n += y.numel()
-    model.train(was)
-    loss = tot / max(n, 1)
+    try:
+        for w in val.eval_windows(seq, max_windows):
+            x, y = w[0].to(device), w[1].to(device)
+            with torch.autocast(device.type, dtype=dtype,
+                                enabled=dtype != torch.float32):
+                logits = model(x)[0]
+            if len(w) > 2:              # SFT windows: score target tokens only
+                m = w[2].to(device).reshape(-1).float()
+                ce = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
+                                     y.reshape(-1), reduction="none")
+                tot += (ce * m).sum().item()
+                n += int(m.sum().item())
+                continue
+            tot += F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
+                                   y.reshape(-1), reduction="sum").item()
+            n += y.numel()
+    finally:
+        model.train(was)
+    if n == 0:
+        raise ValueError("validation contains no scored tokens")
+    if not math.isfinite(tot) or not math.isfinite(bytes_per_token) or bytes_per_token <= 0:
+        raise ValueError("invalid validation loss or bytes_per_token")
+    loss = tot / n
     return {"val_loss": round(loss, 5),
             "val_bits_per_byte": round(loss / math.log(2) / bytes_per_token, 5)}
 

@@ -41,7 +41,7 @@ sys.path.insert(0, str(_REPO))
 
 from helioslm_v5.src.training.pretrain import (  # noqa: E402
     ARCHS, HeliosLMv5, TokenShard, count_params, lr_at, pilot_config,
-    pretrain, write_shards, wsd_decay_start)
+    evaluate, pretrain, write_shards, wsd_decay_start)
 
 
 def _tiny(arch):
@@ -102,6 +102,38 @@ def test_shards():
         gc.collect()
     print("PASS test_shards")
 
+
+
+def test_validation_requires_scored_tokens():
+    class Model(torch.nn.Module):
+        def forward(self, x):
+            return (torch.zeros((*x.shape, 4)),)
+
+    class Shard:
+        def __init__(self, windows):
+            self.windows = windows
+
+        def eval_windows(self, seq, max_windows):
+            yield from self.windows[:max_windows]
+
+    model = Model().train()
+    x = y = torch.zeros((1, 4), dtype=torch.long)
+    valid = (x, y)
+    masked = (x, y, torch.zeros_like(y))
+    for windows, limit in (([], 1), ([masked], 1), ([valid], 0)):
+        try:
+            evaluate(model, Shard(windows), 4, limit, 1.0,
+                     torch.device("cpu"), torch.float32)
+        except ValueError as exc:
+            assert "no scored tokens" in str(exc)
+        else:
+            raise AssertionError("invalid validation accepted")
+        assert model.training
+    result = evaluate(model, Shard([valid]), 4, 1, 1.0,
+                      torch.device("cpu"), torch.float32)
+    assert result["val_loss"] == round(math.log(4), 5)
+    assert result["val_bits_per_byte"] == 2.0
+    assert model.training
 
 def test_lr_schedule():
     assert abs(lr_at(0, 100, 1.0, 10) - 0.1) < 1e-12
