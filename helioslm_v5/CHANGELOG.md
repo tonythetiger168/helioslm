@@ -1,5 +1,27 @@
 # HeliosLM v5 Changelog
 
+## v5.304 (2026-12-31) - native pretraining: `--optim asm` ablation arm
+
+- `examples/native_pretrain.py --optim asm` trains the hidden weight
+  matrices with Angle-Scheduled Muon (vendored as
+  `helioslm_v5/src/training/asm_optim.py` from AMAP-ML/ASM, Apache-2.0,
+  commit b99968b; Newton-Schulz MIT notice in
+  `src/training/third_party_licenses/`), with embeddings, MoE routers
+  and 1-D parameters kept in AdamW on the usual LR plan.
+- Recipe (`--asm-peak/--asm-b/--asm-transition-frac`, upstream GPT
+  127M/300M defaults) is validated before any output is written: finite
+  positive peak and b, transition fraction in (0, 1), plan of at least 3
+  updates; the warmup is normalized to below the transition step and the
+  normalized recipe is recorded in `identity.json`. An ASM run directory
+  refuses an AdamW resume and vice versa, and a different recipe.
+- Run identity: the schema of AdamW identities is unchanged (no `optim`
+  key); source digests change, as with any edit to the hashed files, so
+  run directories started before this version are refused on resume
+  (they are not modified).
+- `pretrain(optim="asm")` checkpoints both optimizer states; kill +
+  resume matches the uninterrupted run bitwise on CPU for dense and MoE.
+  Ablation arm only; nothing measured yet.
+
 ## v5.302 (2026-12-31) - fold SelfGen/quant-calib/MiMo/swarm/SMEBU sidecars; gate hardening
 
 Implemented 2026-12-10; carried over the upstream native-model week
