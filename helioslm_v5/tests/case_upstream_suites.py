@@ -4922,27 +4922,53 @@ def test_atlas_camera_oracle_suite():
 
 
 def test_native_pretrain_suite():
-    """v5.294 bounded, resumable native pretraining (tiny CPU runs)."""
+    """Bounded, resumable native pretraining (tiny CPU runs)."""
     import torch
     from helioslm_v5.tests import test_native_pretrain as m
-    names = {'test_chunked_and_killed_runs_match_uninterrupted',
-             'test_mismatched_resume_is_refused',
-             'test_bounds_stop_without_skipping',
-             'test_bench_reports_capacity_and_cleans_up',
-             'test_pretrain_factory_interface',
-             'test_chunks_resume_from_cpu_and_match',
-             'test_resume_loads_checkpoint_on_cpu_and_releases_container',
-             'test_harness_loads_native_run'}
-    _drift_guard(m, names)
+    with_tmp_path = {
+        "test_chunked_and_killed_runs_match_uninterrupted",
+        "test_mismatched_resume_is_refused",
+        "test_bounds_stop_without_skipping",
+        "test_bench_reports_capacity_and_cleans_up",
+        "test_pretrain_factory_interface",
+        "test_chunks_resume_from_cpu_and_match",
+        "test_resume_loads_checkpoint_on_cpu_and_releases_container",
+        "test_harness_loads_native_run",
+        "test_asm_differs_from_adamw_and_adamw_schema_unchanged",
+        "test_asm_plan_too_short_refused_before_any_output",
+        "test_run_dir_from_older_sources_is_refused_untouched",
+    }
+    no_args = {
+        "test_asm_plan_short_schedules_with_default_warmup_are_finite",
+        "test_asm_routing_keeps_embeddings_and_routers_in_adamw",
+    }
+    parameterized = {
+        "test_asm_trains_and_resumes_exactly": ("arch", 2),
+        "test_asm_invalid_recipe_refused_before_any_output": ("bad", 8),
+    }
+    _drift_guard(m, with_tmp_path | no_args | parameterized.keys())
     threads, rng = torch.get_num_threads(), torch.get_rng_state()
     try:
-        for name in sorted(names):
+        for name in sorted(with_tmp_path):
             with tempfile.TemporaryDirectory() as directory:
                 getattr(m, name)(Path(directory))
+        for name in sorted(no_args):
+            getattr(m, name)()
+        for name, (signature, count) in parameterized.items():
+            fn = getattr(m, name)
+            marks = fn.pytestmark
+            assert len(marks) == 1 and marks[0].name == "parametrize", name
+            assert marks[0].args[0] == signature and not marks[0].kwargs, name
+            cases = marks[0].args[1]
+            assert len(cases) == count, name
+            for case in cases:
+                with tempfile.TemporaryDirectory() as directory:
+                    fn(Path(directory), case)
     finally:
         torch.set_num_threads(threads)
         torch.set_rng_state(rng)
-    _pass('test_native_pretrain_suite', '8 CPU cases: exact model/optimizer resume, released CPU checkpoint container, identity refusal, bounds, bench, harness load')
+    _pass("test_native_pretrain_suite",
+          "23 CPU cases: native checkpoint resume, optimizer ablations and recipe validation")
 
 
 def test_native_moe_suite():
