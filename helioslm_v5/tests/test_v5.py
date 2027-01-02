@@ -79,6 +79,7 @@ from helioslm_v5.tests.case_common import (  # noqa: E402
 
 TESTS = [
     case_upstream_suites.test_native_groundwork_suite,
+    case_upstream_suites.test_avatar_dialogue_suite,
     case_upstream_suites.test_native_pretrain_suite,
     case_upstream_suites.test_native_moe_suite,
     case_upstream_suites.test_atlas_camera_oracle_suite,

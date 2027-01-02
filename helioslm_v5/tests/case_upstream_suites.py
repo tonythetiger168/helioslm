@@ -1365,6 +1365,7 @@ FOLDED_SIDECARS = {
     'test_native_05b': 'test_native_groundwork_suite',
     'test_native_cpu_runner': 'test_native_groundwork_suite',
     'test_native_corpus_review_audit': 'test_native_groundwork_suite',
+    'test_avatar_dialogue': 'test_avatar_dialogue_suite',
     'test_native_pretrain': 'test_native_pretrain_suite',
     'test_native_moe': 'test_native_moe_suite',
     'test_atlas_camera_oracle': 'test_atlas_camera_oracle_suite',
@@ -4919,6 +4920,13 @@ def test_atlas_camera_oracle_suite():
     _pass("test_atlas_camera_oracle_suite",
           f"{result.testsRun} CPU metadata-only tests executed")
 
+
+
+def test_avatar_dialogue_suite():
+    from helioslm_v5.tests import test_avatar_dialogue as m
+    _drift_guard(m, {"test_parse_and_reject_unsafe_fields"})
+    m.test_parse_and_reject_unsafe_fields()
+    _pass("test_avatar_dialogue_suite", "strict typed avatar response, no runtime actions")
 
 
 def test_native_pretrain_suite():
