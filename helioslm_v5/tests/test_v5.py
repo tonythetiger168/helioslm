@@ -583,6 +583,7 @@ TESTS = [
     # shared _pytest_shim (which gained a scalar approx for toy_bpe)
     case_upstream_suites.test_toy_bpe_suite,
     case_upstream_suites.test_kda_subchunk_suite,
+    case_upstream_suites.test_lm_harness_generation_suite,
     case_upstream_suites.test_swe_sandbox_infra_loud,
     case_upstream_suites.test_pytest_shim,
     case_upstream_suites.test_sidecar_coverage_guard,
